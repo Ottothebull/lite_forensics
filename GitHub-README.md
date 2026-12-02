@@ -401,11 +401,3 @@ Issues and pull requests that tighten collectors, documentation or tests are wel
 This toolkit is for **authorized** incident response, security operations and research only. You are responsible for having legal authority to collect data from the target host, for complying with applicable law and policy (including privacy and workplace rules), and for how you store, transfer and retain evidence. The authors and contributors provide the software as-is, without warranty, and are not liable for missed detections, incomplete collections, operational impact, or misuse.
 
 Live triage is not a substitute for a forensic image when a case may go to legal or HR proceedings. Always verify findings against the raw datasets.
-
-## License
-
-**TODO:** no license file is included yet. [MIT](https://opensource.org/licenses/MIT) is a reasonable default for a public toolkit like this (short, permissive, and familiar on GitHub). Add a `LICENSE` file at the repository root and replace the license badge at the top before you publish. Until then, treat the code as source-available and do not assume you have been granted rights beyond viewing it.
-
-## Author
-
-Author: Gabriel Z
