@@ -1,0 +1,1043 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KB: MacForensics – macOS Live Triage Toolkit</title><style>
+:root{--b:#0b3d91;--a:#00a3e0}
+body{font-family:-apple-system,'Segoe UI',Arial,Helvetica,sans-serif;max-width:1000px;margin:0 auto;padding:32px 40px;color:#1f2933;line-height:1.55;font-size:14px}
+h1{color:#fff;background:linear-gradient(90deg,var(--b),var(--a));padding:18px 22px;border-radius:8px;font-size:24px;margin-top:0;line-height:1.3}
+h2{color:var(--b);border-bottom:2px solid var(--a);padding-bottom:4px;margin-top:32px;page-break-after:avoid;break-after:avoid}
+h3{color:#173f73;margin-top:20px;page-break-after:avoid;break-after:avoid}
+h4{color:#173f73;margin-top:16px;page-break-after:avoid}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:12px;page-break-inside:auto}
+th{background:var(--b);color:#fff;text-align:left}
+th,td{border:1px solid #d5dbe3;padding:5px 8px;vertical-align:top;overflow-wrap:anywhere;word-break:break-word}
+tr:nth-child(even) td{background:#f5f8fc}
+tr{page-break-inside:avoid;break-inside:avoid}
+code{font-family:Menlo,Consolas,'Courier New',monospace;background:#eef2f7;padding:1px 4px;border-radius:3px;font-size:11.5px;overflow-wrap:anywhere}
+pre{background:#0f1b2d;color:#e6edf3;padding:12px 14px;border-radius:6px;overflow-x:auto;
+    white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;
+    page-break-inside:auto;break-inside:auto;font-size:11.5px;line-height:1.45}
+pre code{background:none;color:inherit;padding:0;font-size:inherit;white-space:inherit}
+td:first-child code{white-space:normal}
+blockquote{border-left:5px solid #e67e22;background:#fff6e9;margin:12px 0;padding:8px 14px;page-break-inside:avoid}
+a{color:var(--b)}hr{border:none;border-top:1px solid #d5dbe3;margin:26px 0}
+.footer{margin-top:40px;color:#7b8794;font-size:11px;border-top:1px solid #d5dbe3;padding-top:8px}
+@media print{
+  body{max-width:none;padding:0;font-size:11.5px}
+  h1{font-size:20px;padding:14px 16px}
+  h2{font-size:16px;margin-top:22px}
+  h3{font-size:13.5px}
+  pre{font-size:9.5px;padding:8px 10px}
+  table{font-size:9.5px}
+  code{font-size:9.5px}
+  a{text-decoration:none;color:inherit}
+}
+@page{size:A4;margin:14mm 12mm}
+
+</style></head><body>
+<h1 id="kb-macforensics-macos-live-triage-toolkit">KB: MacForensics – macOS Live Triage Toolkit</h1>
+<p><strong>Version:</strong> MacForensics 1.0.0 · <strong>KB date:</strong> Dec 1, 2026 · <strong>Audience:</strong> SOC / Incident Response analysts</p>
+<blockquote>
+<p><strong>Status warning.</strong> MacForensics has passed <code>bash -n</code> (bash 5 and bash 3.2.57) and ShellCheck. It was also tested end to end on Linux against synthetic macOS data, using bash 3.2.57 and Apple's own <code>awk</code> (20200816) built from Apple's open-source release. It has <strong>not yet been run on a real Mac or through CrowdStrike Falcon RTR</strong>. Every step that calls a macOS-only command (<code>plutil</code>, <code>codesign</code>, <code>spctl</code>, <code>log</code>, <code>sfltool</code>, <code>system_profiler</code>, <code>profiles</code>, <code>kmutil</code>, <code>dscl</code>, <code>pluginkit</code>, macOS <code>lsof</code>) is untested. Do a test run on a lab Mac before using it on a live incident. See <a href="#appendix-a-known-limitations">Appendix A: Known limitations</a>.</p>
+</blockquote>
+<p>This knowledge base is the full operator guide and the macOS counterpart of WinForensics 1.5.0. For a short usage card see <code>README.md</code>. For Falcon-only detail see <code>docs/RTR.md</code>.</p>
+<hr />
+<h2 id="table-of-contents">Table of contents</h2>
+<ol>
+<li><a href="#1-overview-and-scope">Overview and scope</a></li>
+<li><a href="#2-requirements-and-preparation">Requirements and preparation</a></li>
+<li><a href="#3-quick-start">Quick start</a></li>
+<li><a href="#4-running-modes">Running modes</a></li>
+<li><a href="#5-parameter-reference">Parameter reference</a></li>
+<li><a href="#6-collectors">Collectors</a></li>
+<li><a href="#7-memory-capture">Memory capture</a></li>
+<li><a href="#8-browsers">Browsers</a></li>
+<li><a href="#9-timeline">Timeline</a></li>
+<li><a href="#10-report-and-findings">Report and findings</a></li>
+<li><a href="#11-crowdstrike-falcon-rtr">CrowdStrike Falcon RTR</a></li>
+<li><a href="#12-output-structure-and-evidence-handling">Output structure and evidence handling</a></li>
+<li><a href="#13-troubleshooting">Troubleshooting</a></li>
+<li><a href="#14-faq">FAQ</a>
+- <a href="#appendix-a-known-limitations">Appendix A: Known limitations</a>
+- <a href="#appendix-b-changelog">Appendix B: Changelog</a>
+- <a href="#appendix-c-parity-with-winforensics-150">Appendix C: Parity with WinForensics 1.5.0</a>
+- <a href="#appendix-d-files-in-the-toolkit">Appendix D: Files in the toolkit</a></li>
+</ol>
+<hr />
+<h2 id="1-overview-and-scope">1. Overview and scope</h2>
+<p>MacForensics is a <strong>read-only Bash live-triage collector</strong> for <strong>one</strong> Mac. It is designed to run from a USB stick or through CrowdStrike Falcon Real Time Response (RTR). It targets <strong>macOS 13 Ventura, 14 Sonoma and 15 Sequoia</strong> on <strong>Apple Silicon and Intel</strong>. It runs on the stock <code>/bin/bash</code> 3.2 with only built-in tools (<code>sqlite3</code>, <code>plutil</code>, <code>codesign</code>, <code>spctl</code>, <code>log</code>, <code>lsof</code>, <code>system_profiler</code>, <code>sfltool</code>, and others). No Homebrew, Xcode or Command Line Tools are required.</p>
+<p>It runs 19 modular collectors (<code>modules/*.sh</code>) and writes, into a timestamped case folder:</p>
+<ul>
+<li>CSV and JSON for every dataset</li>
+<li>a self-contained <strong>HTML report</strong> (dashboard, suspicious findings, permission errors, optional timeline, browsers, collapsible collector sections)</li>
+<li>a <strong>SHA256 manifest</strong> of output files, and a <code>.zip</code> or <code>.tar.gz</code> archive with its own hash</li>
+</ul>
+<p><strong>In scope:</strong> live triage of a single Mac — volatile state, persistence (launchd, BTM, cron, hooks), configuration (profiles, TCC, firewall, sharing), logs and artifacts, browser metadata, an optional timeline, and heuristic findings.</p>
+<p><strong>Out of scope:</strong> disk imaging, FSEvents, Biome / SEGB, a full Unified Log archive export (<code>log collect</code>), keychain analysis, iCloud / Mail / Messages content, Time Machine, and process memory dumps. Full physical RAM capture is <strong>not possible</strong> on Apple Silicon; on Intel it depends on a user-supplied tool that usually fails with SIP on macOS 11+. See <a href="#7-memory-capture">section 7</a>.</p>
+<p>Findings are <strong>heuristic leads, not verdicts</strong>. Verify each one against the raw CSV. Gaps caused by missing Full Disk Access are listed in <code>PermissionErrors.csv</code> — read that section before trusting an empty collector.</p>
+<hr />
+<h2 id="2-requirements-and-preparation">2. Requirements and preparation</h2>
+<h3 id="21-requirements">2.1 Requirements</h3>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>sudo (root)</strong></td>
+<td>Needed for full results. Without root the tool warns and continues with less data: no other users' data, BTM / login items, pf rules, profiles, cron tabs, sudoers, or root shell history.</td>
+</tr>
+<tr>
+<td><strong>Full Disk Access (TCC)</strong></td>
+<td>Root alone <strong>cannot</strong> read TCC-protected data. The <em>responsible app</em> needs FDA: Terminal or iTerm for USB use, the Falcon sensor for RTR. Without it you lose Safari, TCC.db, KnowledgeC and the Trash, and <code>~/Downloads</code> and <code>~/Desktop</code> are skipped on purpose (touching them would pop a consent prompt on the user's screen). Grant it in <strong>System Settings → Privacy &amp; Security → Full Disk Access</strong>, then quit and reopen Terminal. Remove it afterwards if policy requires.</td>
+</tr>
+<tr>
+<td><strong>bash</strong></td>
+<td>The stock <code>/bin/bash</code> 3.2 is enough. No Homebrew, Xcode or Command Line Tools needed.</td>
+</tr>
+<tr>
+<td><strong>python3</strong> (optional)</td>
+<td>Used only if a real interpreter exists (Homebrew, or <code>/usr/bin/python3</code> with Command Line Tools installed). The <code>/usr/bin/python3</code> stub is <strong>never</strong> started otherwise, because it would show an installer dialog. Without python, <code>awk</code> does the JSON conversion.</td>
+</tr>
+<tr>
+<td><strong>USB stick</strong></td>
+<td><strong>exFAT</strong> (works with Mac and Windows) or APFS. Leave room for the case folder (usually 5–200 MB; more with <code>--browser-raw-copy</code>; RAM size for an Intel memory image).</td>
+</tr>
+<tr>
+<td><strong>Memory tool</strong> (optional, Intel only, not bundled)</td>
+<td><code>tools/osxpmem.app/osxpmem</code>, <code>tools/osxpmem</code> or your own <code>tools/memcapture</code>. See <a href="#7-memory-capture">section 7</a>.</td>
+</tr>
+</tbody>
+</table>
+<p>Follow your organization's approval before putting any third-party binary in <code>tools/</code>, and record its SHA256 (MacForensics logs the hash of any tool it runs).</p>
+<h3 id="22-usb-layout">2.2 USB layout</h3>
+<pre><code>MacForensics/
+  run-macforensics.sh     main launcher (keep the execute bit if the stick allows it)
+  lib/                    common.sh, report.sh
+  modules/                19 collectors
+  tools/                  optional binaries (see tools/README.txt) — nothing is bundled
+  rtr/                    pre-built single-file script for Falcon
+  build/                  build-rtr.sh, build-kb.py
+  docs/                   this KB, RTR.md
+  tests/                  synthetic-data smoke test for non-Mac boxes
+  Output/                 created at runtime
+</code></pre>
+<p>exFAT may drop the execute bit. If <code>./run-macforensics.sh</code> is not executable, use <code>sudo bash run-macforensics.sh</code>.</p>
+<p>If the toolkit was downloaded, you can clear quarantine on the analysis Mac before copying it to the stick:</p>
+<pre><code class="language-bash"># On the analysis Mac, not on the suspect host.
+xattr -dr com.apple.quarantine MacForensics
+</code></pre>
+<p>Shell scripts run through <code>bash</code> are not blocked by Gatekeeper, but clearing quarantine avoids surprises.</p>
+<h3 id="23-full-disk-access">2.3 Full Disk Access</h3>
+<ol>
+<li>Open <strong>System Settings → Privacy &amp; Security → Full Disk Access</strong>.</li>
+<li>Enable Terminal (or iTerm, if that is what you will use).</li>
+<li><strong>Quit and reopen</strong> the terminal. FDA granted in an already-open session does not apply until restart.</li>
+<li>Confirm at start-up: the log line and the report header show <code>Full Disk Access: yes/no</code>. The probe reads 1 byte of <code>/Library/Application Support/com.apple.TCC/TCC.db</code> and writes nothing.</li>
+<li>After the case is closed, revoke Terminal's FDA if policy requires, and note the times in the case log.</li>
+</ol>
+<p>Under RTR, the Falcon sensor normally already has FDA. If the report says <code>no</code>, check the sensor's privacy profile.</p>
+<h3 id="24-preparation-checklist">2.4 Preparation checklist</h3>
+<ol>
+<li>Open a case and get approval for live response, FDA, and (if relevant) an Intel memory tool.</li>
+<li>Copy the toolkit to an exFAT or APFS stick.</li>
+<li>Decide the mode: interactive USB, <code>--quick</code> triage, staged RTR, or a custom <code>--modules</code> set.</li>
+<li>Plan where evidence will land (<code>Output/</code> on the stick, or <code>--output</code> on a writable volume).</li>
+</ol>
+<hr />
+<h2 id="3-quick-start">3. Quick start</h2>
+<ol>
+<li>Copy the whole <code>MacForensics</code> folder to the USB stick.</li>
+<li>On the target Mac, grant Terminal Full Disk Access if policy allows (<a href="#23-full-disk-access">section 2.3</a>), then open Terminal.</li>
+<li>Run the commands below. If the stick dropped the execute bit, use <code>sudo bash run-macforensics.sh</code>.</li>
+</ol>
+<pre><code class="language-bash"># Default full collection. Output goes to ./Output/&lt;HOST&gt;_&lt;yyyymmdd_HHMMSS&gt;/.
+cd /Volumes/&lt;USB&gt;/MacForensics
+sudo ./run-macforensics.sh
+</code></pre>
+<p>Watch the progress bar. At the end a summary shows the findings count, collector status, the case folder and the archive hash. Open <code>Output/&lt;HOST&gt;_&lt;yyyymmdd_HHMMSS&gt;/report.html</code> on your <strong>analysis machine</strong> (not on the suspect Mac if you can avoid it).</p>
+<pre><code class="language-bash"># Quick first look: no codesign/hash/spctl, 1 day of logs, smaller browser cap.
+sudo ./run-macforensics.sh --quick --skip-logs
+</code></pre>
+<pre><code class="language-bash"># Show every option (also accepted as --help).
+./run-macforensics.sh --help
+</code></pre>
+<hr />
+<h2 id="4-running-modes">4. Running modes</h2>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>How it starts</th>
+<th>Output root</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Interactive / USB</td>
+<td><code>sudo ./run-macforensics.sh</code></td>
+<td><code>&lt;script&gt;/Output/&lt;HOST&gt;_&lt;ts&gt;</code></td>
+<td>Progress bar. An archive is created by default.</td>
+</tr>
+<tr>
+<td>Root</td>
+<td><code>sudo</code></td>
+<td>Same</td>
+<td>Required for a complete collection. Without root the tool warns and continues.</td>
+</tr>
+<tr>
+<td>Quick</td>
+<td><code>--quick</code></td>
+<td>Same</td>
+<td>No codesign, SHA256 or <code>spctl</code>; logs 1 day / 200 lines per query (default 7 / 2000); browser and quarantine cap 500 rows (default 5000); staging dirs and KnowledgeC 7 days; no Spotlight query; at most 300 pkg receipts.</td>
+</tr>
+<tr>
+<td>Staged</td>
+<td><code>--stage Memory</code>, <code>Stage1</code>, <code>Stage2</code> or <code>Stage3</code></td>
+<td>Same, or <code>/tmp/MacForensics</code> in RTR</td>
+<td>Splits work to fit a timeout. <code>Stage3</code> also turns the timeline on.</td>
+</tr>
+<tr>
+<td>Resume</td>
+<td><code>--resume</code> or <code>--resume-folder DIR</code></td>
+<td>Reuses the case folder</td>
+<td>Skips collectors already finished <strong>without</strong> <code>Error</code>. Failed collectors run again. Rebuilds the report, manifest and archive from all stages. Unlike WinForensics, Stage2/Stage3 do <strong>not</strong> auto-resume — you must pass <code>--resume</code>.</td>
+</tr>
+<tr>
+<td>Detach</td>
+<td><code>--detach</code></td>
+<td>RTR base <code>/tmp/MacForensics</code></td>
+<td>Relaunches with <code>nohup</code> in RTR mode and returns at once. Poll <code>status.txt</code>. Whether the sensor lets the child outlive <code>runscript</code> is <strong>unverified</strong>.</td>
+</tr>
+<tr>
+<td>RTR</td>
+<td><code>--rtr</code>, or auto when root, no TTY, and no <code>SUDO_USER</code></td>
+<td><code>/tmp/MacForensics/&lt;HOST&gt;_&lt;ts&gt;</code></td>
+<td>No progress bar. Archive plus <code>.sha256</code>. Compact stdout summary. <code>--no-rtr</code> forces interactive behaviour.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Stage map</strong></p>
+<table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Collectors</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Memory</code></td>
+<td>MemoryCapture only (volatile state; optional Intel RAM image with <code>--capture-memory</code>)</td>
+</tr>
+<tr>
+<td><code>Stage1</code> (volatile)</td>
+<td>Processes, Network, Users, SystemInfo</td>
+</tr>
+<tr>
+<td><code>Stage2</code> (persistence and config)</td>
+<td>Persistence, Extensions, Profiles, TCC, Applications, Firewall, Sharing, Devices</td>
+</tr>
+<tr>
+<td><code>Stage3</code> (logs and artifacts)</td>
+<td>UnifiedLogs, InstallHistory, Quarantine, ShellHistory, RecentFiles, Browsers, and the timeline</td>
+</tr>
+<tr>
+<td><code>All</code> (default)</td>
+<td>MemoryCapture + Stage1 + Stage2 + Stage3. Add <code>--capture-memory</code> if you also want an Intel RAM image.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Important behaviours</strong></p>
+<ul>
+<li><strong><code>--modules</code> overrides <code>--stage</code>.</strong> Unknown names cause the script to exit with an error and a list of valid collectors. MemoryCapture can be named in <code>--modules</code>.</li>
+<li><strong><code>Stage3</code> turns the timeline on</strong> even if <code>--modules</code> narrows the collector list.</li>
+<li><strong>Resume skip rule:</strong> a collector is skipped only if its status file exists and does <strong>not</strong> contain <code>"Error"</code>. This differs from WinForensics, which skips any collector that already has state, including failures.</li>
+<li><strong><code>--cleanup</code> deletes only <code>/tmp/MacForensics</code></strong> (or <code>/private/tmp/MacForensics</code>) and refuses symlinks or any other path. It will not delete a USB <code>Output/</code> folder.</li>
+<li><strong>If <code>/tmp/MacForensics</code> already exists as a symlink or is owned by another user, the run refuses to start.</strong> Inspect or remove it, or use <code>--output</code>.</li>
+<li>Each collector runs in a subshell with a timeout (1500 s by default; MemoryCapture with <code>--capture-memory</code> gets 11000 s). One failing collector never stops the run.</li>
+<li>Windows-style spellings are accepted (<code>-Quick</code>, <code>-Stage Stage1</code>, <code>-BrowserDays=7</code>, <code>-SkipEventLogs</code>, <code>-OutputPath</code>, <code>-ToolsPath</code>, <code>-NoZip</code>), so WinForensics runbooks carry over.</li>
+</ul>
+<hr />
+<h2 id="5-parameter-reference">5. Parameter reference</h2>
+<p>These are all of the options parsed by <code>run-macforensics.sh</code> (v1.0.0). Long GNU-style flags are the documented form. Values can be a separate argument or <code>--flag=value</code>. <code>--help</code> / <code>-h</code> and <code>--version</code> also exist.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>Description</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--output DIR</code></td>
+<td><code>&lt;script&gt;/Output</code> (RTR: <code>/tmp/MacForensics</code>)</td>
+<td>Base folder. A <code>&lt;HOST&gt;_&lt;timestamp&gt;</code> case folder is created inside it. Also accepted as <code>--output-path</code>.</td>
+<td><code>--output /Volumes/EVIDENCE/IR-042</code></td>
+</tr>
+<tr>
+<td><code>--modules A,B</code></td>
+<td>all collectors for the chosen <code>--stage</code></td>
+<td>Run only these collectors (comma-separated, case-insensitive). <strong>Overrides <code>--stage</code>.</strong></td>
+<td><code>--modules Processes,Network,Persistence</code></td>
+</tr>
+<tr>
+<td><code>--stage S</code></td>
+<td><code>All</code></td>
+<td><code>All</code>, <code>Memory</code>, <code>Stage1</code>, <code>Stage2</code> or <code>Stage3</code>. <code>Stage3</code> also turns on the timeline.</td>
+<td><code>--stage Stage1</code></td>
+</tr>
+<tr>
+<td><code>--resume</code></td>
+<td>off</td>
+<td>Reuse the newest case folder for this host; skip collectors already finished (failed ones run again).</td>
+<td><code>--resume</code></td>
+</tr>
+<tr>
+<td><code>--resume-folder DIR</code></td>
+<td>(none)</td>
+<td>Same as <code>--resume</code>, for a given case folder.</td>
+<td><code>--resume-folder /tmp/MacForensics/mac01_20261201_140000</code></td>
+</tr>
+<tr>
+<td><code>--quick</code></td>
+<td>off</td>
+<td>No codesign / SHA256 / <code>spctl</code>; shorter logs and smaller caps (see <a href="#4-running-modes">section 4</a>).</td>
+<td><code>--quick</code></td>
+</tr>
+<tr>
+<td><code>--timeline</code></td>
+<td>off (on with <code>Stage3</code>)</td>
+<td>Build <code>timeline.csv</code> and the Timeline section.</td>
+<td><code>--timeline</code></td>
+</tr>
+<tr>
+<td><code>--skip-logs</code></td>
+<td>off</td>
+<td>Leave out UnifiedLogs. Also accepted as <code>--skip-event-logs</code>.</td>
+<td><code>--skip-logs</code></td>
+</tr>
+<tr>
+<td><code>--log-days N</code></td>
+<td>7 (quick: 1)</td>
+<td>Unified log look-back in days.</td>
+<td><code>--log-days 2</code></td>
+</tr>
+<tr>
+<td><code>--no-browser-data</code></td>
+<td>off</td>
+<td>Leave out Browsers.</td>
+<td><code>--no-browser-data</code></td>
+</tr>
+<tr>
+<td><code>--skip-browser-history</code></td>
+<td>off</td>
+<td>Browsers: inventory, extensions and settings only (no history, downloads, searches, cookie or login metadata).</td>
+<td><code>--skip-browser-history</code></td>
+</tr>
+<tr>
+<td><code>--browser-days N</code></td>
+<td>30</td>
+<td>History / downloads / searches look-back. Also used for staging dirs, Spotlight and KnowledgeC.</td>
+<td><code>--browser-days 7</code></td>
+</tr>
+<tr>
+<td><code>--browser-raw-copy</code></td>
+<td>off</td>
+<td>Keep hashed raw copies of browser databases in <code>browsers/raw/</code> (<strong>sensitive</strong>).</td>
+<td><code>--browser-raw-copy</code></td>
+</tr>
+<tr>
+<td><code>--capture-memory</code></td>
+<td>off</td>
+<td>Try full RAM capture with a tool from <code>tools/</code> (Intel only).</td>
+<td><code>--capture-memory</code></td>
+</tr>
+<tr>
+<td><code>--tools DIR</code></td>
+<td><code>&lt;script&gt;/tools</code> (RTR: <code>/tmp/MacForensics/tools</code>)</td>
+<td>Tools folder. Also accepted as <code>--tools-path</code>.</td>
+<td><code>--tools /usr/local/ir-tools</code></td>
+</tr>
+<tr>
+<td><code>--rtr</code> / <code>--no-rtr</code></td>
+<td>auto</td>
+<td>Force or disable RTR mode. Auto when root, no TTY, and no <code>SUDO_USER</code>.</td>
+<td><code>--rtr</code></td>
+</tr>
+<tr>
+<td><code>--no-archive</code></td>
+<td>off</td>
+<td>Do not create the <code>.zip</code> or <code>.tar.gz</code>. Also accepted as <code>--no-zip</code>.</td>
+<td><code>--no-archive</code></td>
+</tr>
+<tr>
+<td><code>--archive-format F</code></td>
+<td><code>zip</code></td>
+<td><code>zip</code> (via <code>/usr/bin/zip</code>, else <code>ditto</code>) or <code>tar</code> (<code>.tar.gz</code>). Falls back to tar.gz if zip is unavailable. <code>state/</code> is left out of the archive except with the <code>ditto</code> fallback. <code>--zip</code> / <code>--archive</code> turn archiving back on.</td>
+<td><code>--archive-format tar</code></td>
+</tr>
+<tr>
+<td><code>--detach</code></td>
+<td>off</td>
+<td>Background run in RTR mode; poll <code>status.txt</code>.</td>
+<td><code>--detach</code></td>
+</tr>
+<tr>
+<td><code>--cleanup</code></td>
+<td>off</td>
+<td>Delete <code>/tmp/MacForensics</code> (exact path only) and exit.</td>
+<td><code>--cleanup</code></td>
+</tr>
+</tbody>
+</table>
+<p>Valid <code>--modules</code> names: <code>MemoryCapture</code>, <code>Processes</code>, <code>Network</code>, <code>Users</code>, <code>SystemInfo</code>, <code>Persistence</code>, <code>Extensions</code>, <code>Profiles</code>, <code>TCC</code>, <code>Applications</code>, <code>Firewall</code>, <code>Sharing</code>, <code>Devices</code>, <code>UnifiedLogs</code>, <code>InstallHistory</code>, <code>Quarantine</code>, <code>ShellHistory</code>, <code>RecentFiles</code>, <code>Browsers</code>.</p>
+<h3 id="51-command-examples">5.1 Command examples</h3>
+<pre><code class="language-bash"># Quick triage of high-value collectors only.
+sudo ./run-macforensics.sh --quick --modules Processes,Network,Persistence,TCC
+</code></pre>
+<pre><code class="language-bash"># Full collection with timeline, written to a dedicated evidence volume.
+sudo ./run-macforensics.sh --timeline --output /Volumes/EVIDENCE/IR-2026-042
+</code></pre>
+<pre><code class="language-bash"># Browsers only, last 7 days, keep hashed raw database copies (sensitive).
+sudo ./run-macforensics.sh --modules Browsers --browser-days 7 --browser-raw-copy
+</code></pre>
+<pre><code class="language-bash"># Skip unified logs on a first pass (they are the slowest collector).
+sudo ./run-macforensics.sh --timeline --skip-logs
+</code></pre>
+<pre><code class="language-bash"># Intel memory attempt plus a full collection (usually fails with SIP — see section 7).
+sudo ./run-macforensics.sh --capture-memory --timeline
+</code></pre>
+<pre><code class="language-bash"># Produce a tar.gz archive instead of zip, or skip the archive entirely.
+sudo ./run-macforensics.sh --timeline --archive-format tar
+sudo ./run-macforensics.sh --timeline --no-archive
+</code></pre>
+<hr />
+<h2 id="6-collectors">6. Collectors</h2>
+<p>Each collector lives in <code>modules/&lt;Name&gt;.sh</code> as <code>collect_&lt;Name&gt;</code>, writes <code>data/&lt;Name&gt;_&lt;Dataset&gt;.csv</code> and <code>.json</code>, and records permission problems in <code>data/PermissionErrors.csv</code>. Raw command output is kept under <code>raw/&lt;Module&gt;/</code>. One failing or partial collector never stops the run.</p>
+<h3 id="61-memorycapture">6.1 MemoryCapture</h3>
+<p>See <a href="#7-memory-capture">section 7</a>. Always in <code>All</code>; alone in <code>--stage Memory</code>. Switch: <code>--capture-memory</code>, <code>--tools</code>.</p>
+<h3 id="62-processes">6.2 Processes</h3>
+<p><strong>What it collects.</strong> PID, PPID, user, start time (UTC), path, command line, code signature and SHA256.</p>
+<p><strong>Output files.</strong> <code>data/Processes_Processes.csv</code>.</p>
+<p><strong>Key fields.</strong> PID, PPID, UID, User, Started_UTC, Path, Signing, Authority, TeamID, SHA256, CommandLine.</p>
+<p><strong>Heuristics.</strong> Deleted binary still running; unsigned, <code>/tmp</code> or hidden paths; reverse-shell or download-and-execute command lines; Office or browser spawning shells.</p>
+<p><strong>Related switches.</strong> Stage1 / All. <code>--quick</code> skips codesign and hash checks.</p>
+<h3 id="63-network">6.3 Network</h3>
+<p><strong>What it collects.</strong> Sockets with process and path, listeners, interfaces, routes, ARP, DNS, <code>/etc/hosts</code>, system proxies, and known Wi-Fi networks.</p>
+<p><strong>Output files.</strong> <code>data/Network_Connections.csv</code>, <code>Network_Interfaces.csv</code>, <code>Network_ARP.csv</code>, <code>Network_DNSServers.csv</code>, <code>Network_Hosts.csv</code>, <code>Network_Proxy.csv</code>, <code>Network_WifiKnownNetworks.csv</code>. Routes and listeners are also reflected in connections / raw output.</p>
+<p><strong>Key fields.</strong> Proto, Local, Remote, State, PID, Process, User, Path; Interface, IPv4, IPv6, MAC; SSID and join timestamps for known Wi-Fi.</p>
+<p><strong>Heuristics.</strong> Interpreters with outbound connections; C2-style ports; custom hosts entries; proxy or PAC.</p>
+<p><strong>Related switches.</strong> Stage1 / All.</p>
+<h3 id="64-users">6.4 Users</h3>
+<p><strong>What it collects.</strong> Local accounts (admin, hidden, SecureToken, created / password-set / failed-login times), groups, <code>who</code> / <code>last</code>, loginwindow settings, sudoers, and SSH authorized_keys.</p>
+<p><strong>Output files.</strong> <code>data/Users_Accounts.csv</code>, <code>Users_GroupMembers.csv</code>, <code>Users_LoginHistory.csv</code>, <code>Users_LoginWindow.csv</code>, <code>Users_Sudoers.csv</code>, <code>Users_SSHAuthorizedKeys.csv</code>.</p>
+<p><strong>Key fields.</strong> User, UID, RealName, Home, Shell, Hidden, Admin, SecureToken, Created_UTC, PasswordLastSet_UTC, FailedLogins, LastFailedLogin_UTC.</p>
+<p><strong>Heuristics.</strong> UID-0 non-root; hidden users; auto-login; NOPASSWD; accounts created in the last 30 days.</p>
+<p><strong>Related switches.</strong> Stage1 / All. Needs root for most of this data.</p>
+<h3 id="65-systeminfo">6.5 SystemInfo</h3>
+<p><strong>What it collects.</strong> OS build, model, serial, boot time, SIP, authenticated root, Gatekeeper, FileVault, Secure Boot, XProtect / XProtect Remediator / MRT versions, and software-update settings.</p>
+<p><strong>Output files.</strong> <code>data/SystemInfo_Info.csv</code> (Item, Value rows).</p>
+<p><strong>Key fields (Item names).</strong> ProductName, ProductVersion, BuildVersion, Architecture, Model, SerialNumber, BootTime_UTC, TimeZone, CollectedAt_UTC, LocalUTCOffset, SIP, AuthenticatedRoot, Gatekeeper, FileVault, SecureBoot, XProtectVersion, XProtectRemediatorVersion, MRTVersion, and related keys.</p>
+<p><strong>Heuristics.</strong> SIP, authenticated root or Gatekeeper off; FileVault off; reduced security / Secure Boot.</p>
+<p><strong>Related switches.</strong> Stage1 / All.</p>
+<h3 id="66-persistence">6.6 Persistence</h3>
+<p><strong>What it collects.</strong> launchd across all scopes (including SMAppService in app bundles): Label, Program, arguments, RunAtLoad, KeepAlive, StartInterval, StartCalendarInterval, WatchPaths, signature, owner, mtime, SHA256; <code>launchctl</code> state; cron, at, periodic; emond; login/logout hooks; <strong>BTM (<code>sfltool dumpbtm</code>)</strong>; StartupItems; rc files; shell init files; authorization plugins and mechanisms; folder actions; apps reopened at login.</p>
+<p><strong>Output files.</strong> <code>data/Persistence_LaunchItems.csv</code>, <code>Persistence_Cron.csv</code>, <code>Persistence_AtJobs.csv</code>, <code>Persistence_Periodic.csv</code>, <code>Persistence_OtherPersistence.csv</code>, <code>Persistence_BackgroundItems.csv</code>, <code>Persistence_ShellInitFiles.csv</code>, <code>Persistence_AuthPlugins.csv</code>, <code>Persistence_AuthMechanisms.csv</code>.</p>
+<p><strong>Key fields.</strong> Scope, User, Plist, Label, Program, ProgramArguments, RunAtLoad, KeepAlive, schedule keys, Disabled, Signing, TeamID, PlistOwner, PlistModified_UTC, PlistSHA256; BTM Name, Type, Disposition, Developer, TeamID, ExecutablePath.</p>
+<p><strong>Heuristics.</strong> tmp or hidden programs; interpreters; <code>DYLD_INSERT_LIBRARIES</code>; unsigned or missing programs; hooks; emond; BTM items without a Team ID.</p>
+<p><strong>Related switches.</strong> Stage2 / All. <code>--quick</code> skips codesign and hash. Needs root for system launchd, BTM and other users' agents.</p>
+<h3 id="67-extensions">6.7 Extensions</h3>
+<p><strong>What it collects.</strong> Loaded and installed kernel extensions, and system extensions.</p>
+<p><strong>Output files.</strong> <code>data/Extensions_LoadedKexts.csv</code>, <code>Extensions_InstalledKexts.csv</code>, <code>Extensions_SystemExtensions.csv</code>.</p>
+<p><strong>Key fields.</strong> Name, Version, UUID; Path, BundleID, Signing, Authority, TeamID; Enabled, Active, State.</p>
+<p><strong>Heuristics.</strong> Third-party or unsigned kexts; network or Endpoint Security system extensions.</p>
+<p><strong>Related switches.</strong> Stage2 / All.</p>
+<h3 id="68-profiles">6.8 Profiles</h3>
+<p><strong>What it collects.</strong> Configuration profiles, MDM enrollment, and managed preferences.</p>
+<p><strong>Output files.</strong> <code>data/Profiles_Profiles.csv</code>, <code>Profiles_ManagedPreferences.csv</code>.</p>
+<p><strong>Key fields.</strong> Scope, Identifier, Name, Organization, InstallDate, PayloadTypes; managed-preference Path, Modified_UTC.</p>
+<p><strong>Heuristics.</strong> Root-CA, proxy, VPN, DNS or content-filter payloads.</p>
+<p><strong>Related switches.</strong> Stage2 / All. Needs root for <code>profiles show -all</code>.</p>
+<h3 id="69-tcc">6.9 TCC</h3>
+<p><strong>What it collects.</strong> Privacy grants from the system and per-user <code>TCC.db</code> (service, client, allowed or denied, last modified).</p>
+<p><strong>Output files.</strong> <code>data/TCC_Grants.csv</code>.</p>
+<p><strong>Key fields.</strong> Scope, Database, Service, Client, ClientType, Auth, AuthReason, LastModified_UTC, IndirectObject.</p>
+<p><strong>Heuristics.</strong> Full Disk Access, Accessibility, Screen Recording or Input Monitoring given to unusual binaries.</p>
+<p><strong>Related switches.</strong> Stage2 / All. <strong>Full Disk Access is required.</strong> Without it this collector is Partial and the gap is in <code>PermissionErrors.csv</code>.</p>
+<h3 id="610-applications">6.10 Applications</h3>
+<p><strong>What it collects.</strong> App bundles in <code>/Applications</code>, <code>~/Applications</code> and <code>/System/Applications</code> (bundle id, version, signature, notarization via <code>spctl</code>, quarantine, date added) and pkg receipts.</p>
+<p><strong>Output files.</strong> <code>data/Applications_Apps.csv</code>, <code>Applications_Packages.csv</code>.</p>
+<p><strong>Key fields.</strong> Scope, User, Path, BundleID, Version, Executable, Signing, Authority, TeamID, Gatekeeper, Quarantine, DateAdded_UTC; PackageID, Version, InstallTime_UTC.</p>
+<p><strong>Heuristics.</strong> Unsigned or rejected apps; remote-access tools; apps added recently.</p>
+<p><strong>Related switches.</strong> Stage2 / All. <code>--quick</code> skips codesign, hash and <code>spctl</code> (and <code>spctl</code> may otherwise contact Apple's servers for apps without a stapled ticket).</p>
+<h3 id="611-firewall">6.11 Firewall</h3>
+<p><strong>What it collects.</strong> Application Firewall state and app rules, plus pf info, rules, NAT and anchors.</p>
+<p><strong>Output files.</strong> <code>data/Firewall_AppFirewall.csv</code>, <code>Firewall_AppRules.csv</code>, <code>Firewall_PfAnchorFiles.csv</code>. Raw <code>pfctl</code> output is under <code>raw/Firewall/</code>.</p>
+<p><strong>Key fields.</strong> Setting, Value; Application, Rule; Path, Modified_UTC.</p>
+<p><strong>Heuristics.</strong> Firewall off; pf redirect rules.</p>
+<p><strong>Related switches.</strong> Stage2 / All. Needs root for pf.</p>
+<h3 id="612-sharing">6.12 Sharing</h3>
+<p><strong>What it collects.</strong> SSH, Screen Sharing, ARD, Remote Apple Events, SMB/AFP and other sharing services; share list; sshd configuration.</p>
+<p><strong>Output files.</strong> <code>data/Sharing_Services.csv</code>, <code>Sharing_Shares.csv</code>.</p>
+<p><strong>Key fields.</strong> Service, Label, LoadedOrListening, Detail; share Name, Path.</p>
+<p><strong>Heuristics.</strong> Remote services enabled; <code>PermitRootLogin yes</code>.</p>
+<p><strong>Related switches.</strong> Stage2 / All.</p>
+<h3 id="613-devices">6.13 Devices</h3>
+<p><strong>What it collects.</strong> Currently attached USB, Thunderbolt and Bluetooth devices (<code>system_profiler</code>), volumes, disks and printers. macOS has <strong>no</strong> persistent USBSTOR-style registry; historical device use is only whatever UnifiedLogs still holds.</p>
+<p><strong>Output files.</strong> <code>data/Devices_Devices.csv</code>, <code>Devices_Volumes.csv</code>, <code>Devices_Printers.csv</code>.</p>
+<p><strong>Key fields.</strong> Bus, Name, VendorID, ProductID, Serial, Manufacturer; Device, MountPoint, FSType, Options.</p>
+<p><strong>Heuristics.</strong> External volumes mounted (your collection stick will appear — document it).</p>
+<p><strong>Related switches.</strong> Stage2 / All.</p>
+<h3 id="614-unifiedlogs">6.14 UnifiedLogs</h3>
+<p><strong>What it collects.</strong> 13 targeted <code>log show</code> queries for the last N days (default 7, <code>--quick</code> 1, or <code>--log-days</code>), capped at 2000 lines per query (200 with <code>--quick</code>), plus tails of classic text logs. Queries cover sudo, sshd, login/auth, Gatekeeper, XProtect, TCC, BTM, USB, mounts, remote access, installs, osascript and MDM.</p>
+<p><strong>Output files.</strong> <code>data/UnifiedLogs_Events.csv</code>. Raw query output is under <code>raw/UnifiedLogs/</code>.</p>
+<p><strong>Key fields.</strong> Query, Timestamp_UTC, Process, PID, Message.</p>
+<p><strong>Heuristics.</strong> Failed sudo; SSH brute force or accepted logins; XProtect detections; Gatekeeper blocks.</p>
+<p><strong>Related switches.</strong> Stage3 / All. <code>--skip-logs</code> leaves this collector out. <code>--log-days N</code> and <code>--quick</code> change the window and cap. This is usually the slowest collector. Unified logs are retention-limited and are not a full archive; use <code>log collect</code> separately if you need one.</p>
+<h3 id="615-installhistory">6.15 InstallHistory</h3>
+<p><strong>What it collects.</strong> <code>/Library/Receipts/InstallHistory.plist</code> and <code>softwareupdate --history</code>.</p>
+<p><strong>Output files.</strong> <code>data/InstallHistory_Installs.csv</code>.</p>
+<p><strong>Key fields.</strong> Date_UTC, DisplayName, DisplayVersion, ProcessName, PackageIdentifiers.</p>
+<p><strong>Heuristics.</strong> Installs this month outside the App Store / Software Update.</p>
+<p><strong>Related switches.</strong> Stage3 / All.</p>
+<h3 id="616-quarantine">6.16 Quarantine</h3>
+<p><strong>What it collects.</strong> Per-user <code>QuarantineEventsV2</code> (download history, including non-browser apps).</p>
+<p><strong>Output files.</strong> <code>data/Quarantine_Events.csv</code>.</p>
+<p><strong>Key fields.</strong> User, Timestamp_UTC, AgentName, AgentBundleID, DataURL, OriginURL, SenderName, SenderAddress, TypeNumber, EventID.</p>
+<p><strong>Heuristics.</strong> Bare-IP or abused file-sharing download sources.</p>
+<p><strong>Related switches.</strong> Stage3 / All. <code>--quick</code> caps rows at 500 (default 5000).</p>
+<h3 id="617-shellhistory">6.17 ShellHistory</h3>
+<p><strong>What it collects.</strong> zsh, bash, sh, python, node, mysql and psql histories (including root) with zsh/bash timestamps, plus hashed copies of the history files.</p>
+<p><strong>Output files.</strong> <code>data/ShellHistory_Commands.csv</code>, <code>ShellHistory_Files.csv</code>. Copies: <code>shellhistory/&lt;user&gt;/</code>.</p>
+<p><strong>Key fields.</strong> User, File, LineNo, Timestamp_UTC, Command; File, SizeBytes, Modified_UTC, SHA256, Lines.</p>
+<p><strong>Heuristics.</strong> Download-and-execute, quarantine removal, keychain dumping, disabling security controls.</p>
+<p><strong>Related switches.</strong> Stage3 / All. Needs root for other users and root's own history.</p>
+<h3 id="618-recentfiles">6.18 RecentFiles</h3>
+<p><strong>What it collects.</strong> Downloads (WhereFroms, quarantine), Trash, staging directories (<code>/tmp</code>, <code>/Users/Shared</code>, <code>/var/tmp</code>), shared file lists (<code>.sfl2</code> / <code>.sfl3</code> copied, not decoded), Finder Go-To history, KnowledgeC app usage, and Spotlight recently used.</p>
+<p><strong>Output files.</strong> <code>data/RecentFiles_Downloads.csv</code>, <code>RecentFiles_Trash.csv</code>, <code>RecentFiles_SharedFileLists.csv</code>, <code>RecentFiles_FinderHistory.csv</code>, <code>RecentFiles_SpotlightRecentlyUsed.csv</code>, <code>RecentFiles_StagingDirs.csv</code>, <code>RecentFiles_KnowledgeC.csv</code>.</p>
+<p><strong>Key fields.</strong> Path, SizeBytes, Modified_UTC, WhereFroms; Spotlight LastUsed_UTC; KnowledgeC Database, Start_UTC, End_UTC, Stream, Value.</p>
+<p><strong>Heuristics.</strong> Executables or scripts in staging folders.</p>
+<p><strong>Related switches.</strong> Stage3 / All. <code>--browser-days</code> (and <code>--quick</code>, which uses 7 days) bounds staging dirs, Spotlight and KnowledgeC. <code>--quick</code> also skips the Spotlight query. <strong>FDA</strong> is required for Trash, Downloads and KnowledgeC. KnowledgeC is much less populated on macOS 14+ (Apple moved to Biome / SEGB, which is not parsed). The Biome folders are not collected. Without FDA, <code>~/Downloads</code> and <code>~/Desktop</code> are skipped on purpose to avoid a TCC prompt.</p>
+<h3 id="619-browsers">6.19 Browsers</h3>
+<p>See <a href="#8-browsers">section 8</a>. Stage3 / All. Switches: <code>--no-browser-data</code>, <code>--skip-browser-history</code>, <code>--browser-raw-copy</code>, <code>--browser-days</code>, <code>--quick</code>.</p>
+<hr />
+<h2 id="7-memory-capture">7. Memory capture</h2>
+<p><strong>Apple Silicon (M1–M4).</strong> Full physical RAM acquisition from a live system is <strong>not possible</strong> with public tools. The kernel protects physical memory, and loading a third-party kext to map it needs reduced security plus a reboot, which destroys the evidence. MacForensics records <code>NotPossible</code> in <code>data/MemoryCapture_Acquisition.csv</code> and always collects volatile state: <code>vm_stat</code>, swap, top-by-memory, all open files (<code>lsof</code>), swapfiles, hibernatemode and boot-args. The Processes and Network collectors complement this.</p>
+<p><strong>Intel.</strong> With <code>--capture-memory</code>, the first executable found among <code>tools/osxpmem.app/osxpmem</code>, <code>tools/osxpmem</code> and <code>tools/memcapture</code> is run as <code>&lt;tool&gt; -o memory/&lt;host&gt;_mem.aff4</code>. Free space must be at least 1.1 × RAM. The tool and image are hashed. osxpmem relies on a kext and <strong>usually fails on macOS 11+ with SIP enabled</strong>. Expect <code>Failed</code> and check <code>memory/acquisition_console.txt</code>. A commercial tool with a supported driver may be required. <strong>Nothing is bundled.</strong> Follow your organization's approval and record the tool's SHA256.</p>
+<p><strong>No process memory dumps.</strong> There is no procdump equivalent on a stock Mac. <code>lldb</code> / <code>gcore</code> are not invoked.</p>
+<p><strong>Output files.</strong> <code>data/MemoryCapture_Volatile.csv</code>, <code>MemoryCapture_SwapFiles.csv</code>, <code>MemoryCapture_Acquisition.csv</code>. Optional image under <code>memory/</code>.</p>
+<pre><code class="language-bash"># Always safe: MemoryCapture runs in a default collection and records volatile state.
+# On Apple Silicon Acquisition.Status is NotPossible; Processes/Network still capture running state.
+sudo ./run-macforensics.sh --timeline
+</code></pre>
+<pre><code class="language-bash"># Intel only: attempt a RAM image, then continue the rest of the collection.
+sudo ./run-macforensics.sh --capture-memory --timeline
+</code></pre>
+<pre><code class="language-bash"># RAM-step only (volatile state, plus an image attempt if --capture-memory is set).
+sudo ./run-macforensics.sh --stage Memory --capture-memory
+</code></pre>
+<p>MemoryCapture runs <strong>first</strong> in a default (<code>All</code>) run (order of volatility). A RAM image is usually far too large for RTR <code>get</code>, so plan another transfer path.</p>
+<hr />
+<h2 id="8-browsers">8. Browsers</h2>
+<p>The <code>Browsers</code> collector covers Safari, Chrome, Edge, Brave, Vivaldi, Opera / Opera GX, Arc, Chromium and Firefox, for every local user.</p>
+<p><strong>Inventory.</strong> Installed browsers with version and signature, profiles, default browser (LaunchServices handler for <code>https</code>), and managed policies (<code>/Library/Managed Preferences</code>, Firefox <code>policies.json</code>).</p>
+<p><strong>Safari.</strong> <code>History.db</code> (visits; local vs iCloud-synced), <code>Downloads.plist</code>, settings (home page, fraud warning, and similar), extensions (<code>pluginkit</code> as the user, plus <code>Extensions.plist</code>). <code>Cookies.binarycookies</code> is recorded but <strong>not parsed</strong> (metadata only; raw copy with <code>--browser-raw-copy</code>). Safari data needs <strong>Full Disk Access</strong>.</p>
+<p><strong>Chromium family.</strong> History (visits, downloads including URL chain and danger type, keyword searches), cookie metadata (host, name, created / expires / last access), login metadata (origin, username, created, times used), autofill / saved-card <strong>counts only</strong>, extensions (manifest + Secure Preferences: install time, from_webstore, state; localized names), settings (home page, startup URLs, search engine, proxy).</p>
+<p><strong>Firefox.</strong> <code>places.sqlite</code> (visits, downloads), cookie metadata, <code>logins.json</code> (hostname and times only; usernames are encrypted and not read), <code>extensions.json</code> (id, name, version, active, source, signedState, permissions), <code>prefs.js</code> / <code>user.js</code> (home page, proxy, signature enforcement).</p>
+<p>Each database is <strong>copied first</strong> (with <code>-wal</code> / <code>-shm</code>) into the case <code>state/tmp</code> folder and queried there. The original is never opened. Copies are deleted unless <code>--browser-raw-copy</code> is set, or <code>sqlite3</code> is missing (then raw copies are kept automatically).</p>
+<p><strong>Privacy.</strong> Parsed output <strong>never</strong> contains cookie values, passwords, payment-card data or session tokens. Raw copies <strong>do</strong> contain secrets — treat <code>browsers/raw/</code> as sensitive evidence.</p>
+<p><strong>Time conversions</strong> (all output in UTC): Safari / Quarantine / KnowledgeC = seconds since 2001-01-01; Chromium = microseconds since 1601-01-01; Firefox = microseconds since 1970 (cookie expiry in seconds or milliseconds). These conversions were checked on synthetic databases.</p>
+<p><strong>Output files.</strong> <code>data/Browsers_Inventory.csv</code>, <code>Browsers_Profiles.csv</code>, <code>Browsers_History.csv</code>, <code>Browsers_Downloads.csv</code>, <code>Browsers_Searches.csv</code>, <code>Browsers_Cookies.csv</code>, <code>Browsers_Logins.csv</code>, <code>Browsers_Extensions.csv</code>, <code>Browsers_Settings.csv</code>, <code>Browsers_RawCopies.csv</code>, <code>Browsers_Status.csv</code>.</p>
+<p><strong>Heuristics.</strong> Off-store extensions with risky permissions; proxies; dangerous, HTTP or bare-IP downloads; disabled fraud warning.</p>
+<p><strong>Caps.</strong> 5000 history rows per profile (500 with <code>--quick</code>), and the <code>--browser-days</code> window (default 30).</p>
+<pre><code class="language-bash"># Browsers as part of a full run (FDA recommended for Safari).
+sudo ./run-macforensics.sh --timeline
+</code></pre>
+<pre><code class="language-bash"># Last 7 days only, keep hashed raw databases (sensitive).
+sudo ./run-macforensics.sh --modules Browsers --browser-days 7 --browser-raw-copy
+</code></pre>
+<pre><code class="language-bash"># Inventory, extensions and settings only — no history, downloads, cookies or logins.
+sudo ./run-macforensics.sh --skip-browser-history
+</code></pre>
+<pre><code class="language-bash"># Skip the Browsers collector entirely (for example during a tight RTR Stage3).
+sudo ./run-macforensics.sh --stage Stage3 --resume --no-browser-data
+</code></pre>
+<p>There is no Internet Explorer or legacy Edge on macOS; those artifacts exist only in WinForensics.</p>
+<hr />
+<h2 id="9-timeline">9. Timeline</h2>
+<p><code>--timeline</code> (and any run with <code>--stage Stage3</code>) builds <code>timeline.csv</code> (and <code>.json</code>) plus a Timeline section in <code>report.html</code>.</p>
+<p><strong>Sources.</strong> Process starts; launchd plist mtimes; account creation and failed logins; boot and Setup Assistant times; TCC changes; app date added; pkg installs; InstallHistory; Quarantine events; shell commands with timestamps; Downloads and staging-folder mtimes; KnowledgeC app usage; Spotlight last-used; unified log events; known Wi-Fi networks; and browser visits, downloads, searches and extension installs.</p>
+<p><strong>Columns.</strong> Timestamp, Source, EventType, Description, Artifact.</p>
+<p>All timestamps are <strong>UTC</strong> (<code>YYYY-MM-DD HH:MM:SS</code>), newest first. Local times from <code>ps</code> and <code>log show</code> are converted using their own offsets. The local offset at collection time is recorded in <code>SystemInfo_Info.csv</code> (<code>LocalUTCOffset</code>). "Plist modified" and "file modified" events are mtimes, which can be tampered with.</p>
+<p>The CSV is complete. The report shows the newest 5,000 rows with a <strong>source</strong> dropdown and a <strong>search</strong> box.</p>
+<pre><code class="language-bash">sudo ./run-macforensics.sh --timeline
+</code></pre>
+<p>How to use it: filter by Source, search for the indicator, and work outward from the first High finding. Do not mistake the tool's own bash, sqlite3, codesign, <code>spctl</code>, <code>log</code> or <code>sudo</code> events for attacker activity — record the time you ran the collection.</p>
+<hr />
+<h2 id="10-report-and-findings">10. Report and findings</h2>
+<p>Open <code>report.html</code> on the analysis machine.</p>
+<ol>
+<li><strong>Header.</strong> Host, OS, user, root flag, <strong>Full Disk Access: yes/no</strong>, generation time. Warnings appear if the run was not root or FDA was missing.</li>
+<li><strong>Summary cards.</strong> One per collector: row count, status (<code>OK</code> / <code>Partial</code> / <code>Error</code>) and seconds.</li>
+<li><strong>Permission errors.</strong> Read this before trusting empty Safari, TCC, KnowledgeC or Trash sections.</li>
+<li><strong>Suspicious findings.</strong> High, Medium and Low counters, plus a filterable table sorted by severity.</li>
+<li><strong>Timeline</strong> (if built). Source dropdown and full-text search.</li>
+<li><strong>Browsers</strong> (if collected). Inventory, extensions, downloads, history, plus settings and cookie/login metadata, with a privacy note.</li>
+<li><strong>Collector details.</strong> Collapsible per collector and dataset. HTML tables cap at <strong>500 rows</strong>; the CSVs are complete.</li>
+</ol>
+<p><code>collector_status.csv</code>: <code>OK</code> means finished with no permission problems; <code>Partial</code> means finished but some items could not be read (see the Note column and <code>PermissionErrors.csv</code>); <code>Error</code> means the collector failed or hit its 1500 s limit — <code>--resume</code> will run it again.</p>
+<h3 id="101-severities">10.1 Severities</h3>
+<p>Severities are <strong>heuristic leads, not verdicts</strong>. Check each row against the raw dataset.</p>
+<table>
+<thead>
+<tr>
+<th>Severity</th>
+<th>Meaning</th>
+<th>Examples</th>
+<th>Analyst action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>High</strong></td>
+<td>Strong persistence or attack indicator</td>
+<td>Unsigned or missing launchd programs in unusual paths, <code>DYLD_INSERT_LIBRARIES</code>, deleted binary still running, SIP / Gatekeeper off, XProtect detections, download-and-execute in shell history, off-store browser extension with risky permissions, executable downloaded from a bare IP or over HTTP</td>
+<td>Triage now; consider containment</td>
+</tr>
+<tr>
+<td><strong>Medium</strong></td>
+<td>Suspicious or weakening configuration</td>
+<td>FileVault off, hidden users, NOPASSWD sudo, third-party kexts, remote sharing enabled, proxy or PAC, force-installed or risky extensions, quarantine events from file-sharing sites, failed sudo or SSH noise</td>
+<td>Investigate in context</td>
+</tr>
+<tr>
+<td><strong>Low</strong></td>
+<td>Informational or hygiene</td>
+<td>Recently added apps, external volume mounted (including your USB stick), accounts created this month, unsigned user apps</td>
+<td>Review if related to the incident</td>
+</tr>
+</tbody>
+</table>
+<p>Expect false positives: MDM tools, developer machines, and legitimate remote-support software.</p>
+<h3 id="102-triage-tips">10.2 Triage tips</h3>
+<ol>
+<li>Read <strong>Permission errors</strong> and <code>collector_status.csv</code> first so you know what is missing.</li>
+<li>Work High findings first, then the timeline around those timestamps, then the raw CSV.</li>
+<li>For browsers, start with <code>Browsers_Status.csv</code> and <code>Browsers_Extensions.csv</code>.</li>
+<li>Confirm persistence findings against <code>Persistence_LaunchItems.csv</code> and the raw <code>sfltool</code> / <code>launchctl</code> output under <code>raw/Persistence/</code>.</li>
+</ol>
+<pre><code class="language-bash"># Open the report on the analysis machine (macOS).
+open ./report.html
+</code></pre>
+<pre><code class="language-bash"># Findings, then permission gaps.
+column -s, -t data/SuspiciousFindings.csv | less -S
+column -s, -t data/PermissionErrors.csv | less -S
+</code></pre>
+<hr />
+<h2 id="11-crowdstrike-falcon-rtr">11. CrowdStrike Falcon RTR</h2>
+<blockquote>
+<p>Not tested in a Falcon tenant. Command syntax follows the documented RTR <code>runscript</code> / <code>put</code> / <code>get</code> workflow. Confirm the limits (script timeout, <code>get</code> size limit, output size) and your role permissions in your console before relying on them.</p>
+</blockquote>
+<p>RTR runs scripts as <strong>root</strong> with no TTY and no <code>SUDO_USER</code>, so RTR mode turns on automatically (<code>--rtr</code> forces it). Output goes to <code>/tmp/MacForensics/&lt;HOST&gt;_&lt;yyyymmdd_HHMMSS&gt;/</code>, then an archive (<code>.zip</code> via <code>zip</code> or <code>ditto</code>, else <code>.tar.gz</code>) plus <code>.sha256</code>. stdout is a compact summary. The Falcon sensor normally holds <strong>Full Disk Access</strong>. If <code>/tmp/MacForensics</code> already exists as a symlink or is owned by another user, the run refuses to start.</p>
+<h3 id="111-build-and-upload-once">11.1 Build and upload (once)</h3>
+<pre><code class="language-bash"># From the MacForensics folder. Writes rtr/macforensics-rtr.sh (libs and modules inlined, bash 3.2).
+# The build script prints the SHA256. Rebuild and re-upload whenever modules change.
+./build/build-rtr.sh
+</code></pre>
+<p>In Falcon: <em>Response scripts and files</em> → <strong>Custom scripts</strong> → new script, platform <strong>Mac</strong>, language <strong>Bash</strong> (or <em>Shell</em>). Paste or upload <code>rtr/macforensics-rtr.sh</code>, name it <code>MacForensics</code>.</p>
+<p>Keep <code>-Timeout</code> a little below the console wait (for example 540 s versus 600 s).</p>
+<h3 id="112-staged-collection-recommended">11.2 Staged collection (recommended)</h3>
+<p>Unlike WinForensics, later stages do <strong>not</strong> auto-resume. Always pass <code>--resume</code> (or <code>--resume-folder</code>) from Stage2 onwards.</p>
+<pre><code>runscript -CloudFile=&quot;MacForensics&quot; -CommandLine=&quot;--stage Stage1&quot; -Timeout=540
+</code></pre>
+<pre><code>runscript -CloudFile=&quot;MacForensics&quot; -CommandLine=&quot;--stage Stage2 --resume&quot; -Timeout=540
+</code></pre>
+<pre><code>runscript -CloudFile=&quot;MacForensics&quot; -CommandLine=&quot;--stage Stage3 --resume&quot; -Timeout=540
+</code></pre>
+<pre><code># If Stage3 may time out, use a shorter log window and skip history parsing, then get the archive.
+runscript -CloudFile=&quot;MacForensics&quot; -CommandLine=&quot;--stage Stage3 --resume --quick&quot; -Timeout=540
+get /tmp/MacForensics/&lt;HOST&gt;_&lt;ts&gt;.zip
+</code></pre>
+<p>The report, manifest and archive are rebuilt after every stage, so the <strong>last</strong> archive holds everything collected so far.</p>
+<h3 id="113-resume-after-a-timeout">11.3 Resume after a timeout</h3>
+<pre><code># Re-run Stage3; finished collectors are skipped, failed ones run again.
+runscript -CloudFile=&quot;MacForensics&quot; -CommandLine=&quot;--stage Stage3 --resume&quot; -Timeout=540
+</code></pre>
+<pre><code># UnifiedLogs only, last 2 days (this is usually the slow part).
+runscript -CloudFile=&quot;MacForensics&quot; -CommandLine=&quot;--resume --modules UnifiedLogs --log-days 2&quot; -Timeout=540
+</code></pre>
+<pre><code># Browsers only, after the rest of Stage3 already finished.
+runscript -CloudFile=&quot;MacForensics&quot; -CommandLine=&quot;--resume --modules Browsers&quot; -Timeout=540
+</code></pre>
+<pre><code># Poll status and the summary from a live-response prompt.
+runscript -Raw=```cat /tmp/MacForensics/*/status.txt```
+runscript -Raw=```ls -la /tmp/MacForensics```
+runscript -Raw=```cat /tmp/MacForensics/&lt;HOST&gt;_&lt;ts&gt;/summary.txt```
+</code></pre>
+<h3 id="114-detached-mode-unverified">11.4 Detached mode (unverified)</h3>
+<p><code>--detach</code> relaunches the script with <code>nohup</code> in RTR mode and returns at once. Console output goes to <code>/tmp/MacForensics/detached_console.txt</code>. Whether the sensor allows a child process to outlive the <code>runscript</code> session is <strong>unverified</strong>. If <code>status.txt</code> stays <code>RUNNING</code> and <code>collection.log</code> stops growing, switch to the staged method.</p>
+<pre><code>runscript -CloudFile=&quot;MacForensics&quot; -CommandLine=&quot;--detach --timeline&quot; -Timeout=30
+runscript -Raw=```cat /tmp/MacForensics/*/status.txt```
+</code></pre>
+<h3 id="115-memory-over-rtr">11.5 Memory over RTR</h3>
+<p><code>put</code> an approved tool into <code>/tmp/MacForensics/tools/</code> (Intel only), then:</p>
+<pre><code>runscript -CloudFile=&quot;MacForensics&quot; -CommandLine=&quot;--stage Memory --capture-memory&quot; -Timeout=600
+</code></pre>
+<p>On Apple Silicon this records <code>NotPossible</code> and collects volatile data only. A RAM image is usually far too large for <code>get</code>, so plan another transfer path.</p>
+<h3 id="116-retrieve-verify-clean-up">11.6 Retrieve, verify, clean up</h3>
+<pre><code>get /tmp/MacForensics/&lt;HOST&gt;_&lt;ts&gt;.zip
+runscript -Raw=```cat /tmp/MacForensics/&lt;HOST&gt;_&lt;ts&gt;.zip.sha256```
+</code></pre>
+<p>Do this only after <code>get</code> has completed and the hash is verified:</p>
+<pre><code>runscript -CloudFile=&quot;MacForensics&quot; -CommandLine=&quot;--cleanup&quot; -Timeout=60
+</code></pre>
+<p><code>--cleanup</code> deletes <code>/tmp/MacForensics</code> only when it resolves to exactly <code>/tmp/MacForensics</code> or <code>/private/tmp/MacForensics</code> and is not a symlink. Check the <code>get</code> file-size limit in your tenant. If the archive is too large, re-run with <code>--quick</code>, <code>--skip-browser-history</code> or <code>--skip-logs</code>, or retrieve <code>report.html</code> and <code>data/</code> separately.</p>
+<hr />
+<h2 id="12-output-structure-and-evidence-handling">12. Output structure and evidence handling</h2>
+<pre><code>&lt;HOST&gt;_&lt;timestamp&gt;/
+  report.html            self-contained report: dashboard, findings, permission errors, timeline, browsers, collector details
+  data/*.csv / *.json    one pair per dataset (&lt;Module&gt;_&lt;Dataset&gt;), SuspiciousFindings.csv, PermissionErrors.csv
+  raw/&lt;Module&gt;/*.txt     raw command output (system_profiler, launchctl, sfltool dumpbtm, log show, pfctl, ...)
+  shellhistory/&lt;user&gt;/   hashed copies of shell history files
+  browsers/raw/          only with --browser-raw-copy or when sqlite3 is missing (SENSITIVE)
+  memory/                only with --capture-memory (Intel)
+  timeline.csv / .json   with --timeline or Stage3
+  collector_status.csv   status (OK / Partial / Error), seconds, rows, note per collector
+  collection.log  summary.txt  status.txt (RUNNING/DONE)  manifest_sha256.txt
+  state/                 resume state + temp (excluded from the archive and the manifest)
+&lt;HOST&gt;_&lt;timestamp&gt;.zip (or .tar.gz) + .sha256
+</code></pre>
+<p>With sudo, the case folder is chowned back to the invoking user at the end.</p>
+<h3 id="121-extract-the-archive-open-the-report-read-csvs">12.1 Extract the archive, open the report, read CSVs</h3>
+<pre><code class="language-bash"># Zip (default).
+unzip HOST01_20261201_140000.zip -d HOST01_20261201_140000
+cd HOST01_20261201_140000
+open ./report.html          # macOS analysis machine
+# xdg-open ./report.html    # Linux analysis machine
+</code></pre>
+<pre><code class="language-bash"># tar.gz fallback.
+tar -tzf HOST01_20261201_140000.tar.gz | head
+tar -xzf HOST01_20261201_140000.tar.gz
+</code></pre>
+<h3 id="122-verify-hashes">12.2 Verify hashes</h3>
+<pre><code class="language-bash"># After every transfer. No output from the grep means every file is OK.
+cd HOST01_20261201_140000
+shasum -a 256 -c manifest_sha256.txt | grep -v ': OK$'
+</code></pre>
+<pre><code class="language-bash"># Compare the archive with its sidecar hash (also printed in summary.txt / RTR stdout).
+shasum -a 256 -c HOST01_20261201_140000.zip.sha256
+</code></pre>
+<p><code>report.html</code>, <code>timeline.csv</code> and the manifest are rebuilt on every staged or resume run, so check against the <strong>latest</strong> manifest. <code>browsers/raw/</code> can contain cookie values and encrypted password blobs — restrict access and do not attach it to tickets or chat.</p>
+<h3 id="123-chain-of-custody">12.3 Chain of custody</h3>
+<p><strong>Record for every collection:</strong> case ID, host, analyst; UTC start and end time (<code>collection.log</code>, <code>CollectedAt_UTC</code> and <code>LocalUTCOffset</code> in <code>SystemInfo_Info.csv</code>); collection method (USB / RTR) and stick ID; SHA256 of the archive, any memory image, and any third-party tool used; whether FDA was granted and when it was revoked; where the evidence is stored.</p>
+<p><strong>What the tool does not do.</strong> It never writes outside the case folder and never changes settings, launchd state, TCC, or user files. It never opens browser, TCC, Quarantine or KnowledgeC databases in place; it copies each one (with <code>-wal</code> / <code>-shm</code>) into <code>state/tmp</code>, queries the copy, and deletes the copy afterwards. It never reads cookie values, passwords, keychains or payment data in parsed output.</p>
+<p><strong>What it does leave behind</strong> (normal for live response; document it):</p>
+<ul>
+<li>Process executions (bash, sqlite3, codesign, spctl, plutil, log, lsof, system_profiler, and others) in the unified log and EDR telemetry, plus <code>sudo</code> entries in the auth log.</li>
+<li>A mount record for the collection USB stick (also flagged Low in Devices).</li>
+<li><code>spctl</code> assessments can update the system policy cache, and <code>mdls</code> / <code>mdfind</code> query Spotlight.</li>
+<li>Hashing reads every running binary and launchd program, which may update access times where they are tracked.</li>
+<li>RTR mode: files under <code>/tmp/MacForensics</code> until <code>--cleanup</code>.</li>
+<li>Granting Terminal Full Disk Access is a TCC change on the suspect Mac. Note the time and revoke it afterwards if policy requires.</li>
+</ul>
+<h3 id="124-recommended-workflow">12.4 Recommended workflow</h3>
+<ol>
+<li>Open a case and get approval for live response (and FDA / memory capture if needed).</li>
+<li>Pick the method: USB (<code>sudo ./run-macforensics.sh</code>) or RTR (staged, or detached if you accept the unverified behaviour).</li>
+<li>Collect volatile data first. The default order does this (memory → processes → network → …).</li>
+<li>Record the archive hash from the summary, transfer the archive, and <strong>verify the manifest</strong>.</li>
+<li>Triage <code>report.html</code>: <strong>Permission errors</strong> first, then High findings, then the timeline around them, then the raw CSVs.</li>
+<li>Note the tool's own footprint in the case notes. Revoke Terminal's FDA if you granted it. Run <code>--cleanup</code> (RTR) after verification.</li>
+<li>Escalate to imaging or containment as needed.</li>
+</ol>
+<hr />
+<h2 id="13-troubleshooting">13. Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>"Permission denied" when starting <code>./run-macforensics.sh</code></td>
+<td>The stick (often exFAT) dropped the execute bit</td>
+<td><code>sudo bash run-macforensics.sh</code></td>
+</tr>
+<tr>
+<td>Many <code>Partial</code> collectors; "Full Disk Access not detected"</td>
+<td>Terminal / iTerm / the sensor lacks FDA, or Terminal was not restarted after it was granted</td>
+<td>Grant FDA, quit and reopen Terminal, re-run with <code>--resume</code> so only gaps are retried. Under RTR, check the sensor's FDA profile.</td>
+</tr>
+<tr>
+<td>A consent pop-up appeared on the user's screen</td>
+<td>A TCC-protected path was touched without FDA</td>
+<td>This should not happen for Downloads and Desktop (they are skipped without FDA). If it does, note it in the case log; the collector keeps going.</td>
+</tr>
+<tr>
+<td>UnifiedLogs takes a long time or times out (1500 s)</td>
+<td>13 <code>log show</code> queries over several days</td>
+<td><code>--quick</code> (1 day), <code>--log-days 2</code>, <code>--skip-logs</code>, or <code>--resume --modules UnifiedLogs --log-days 3</code></td>
+</tr>
+<tr>
+<td>Safari data is empty</td>
+<td>Safari is behind TCC</td>
+<td>You need FDA. Check <code>Browsers_Status.csv</code> and <code>PermissionErrors.csv</code>.</td>
+</tr>
+<tr>
+<td>"sqlite3 not found"</td>
+<td>Unusual: macOS ships <code>/usr/bin/sqlite3</code></td>
+<td>Browser databases are raw-copied to <code>browsers/raw/</code> for offline parsing. Treat that folder as sensitive.</td>
+</tr>
+<tr>
+<td>A collector shows <code>Error</code></td>
+<td>Command failed or hit the module timeout</td>
+<td>Read <code>collection.log</code> (it holds the collector's stderr), then re-run with <code>--resume</code> (failed collectors run again).</td>
+</tr>
+<tr>
+<td><code>--cleanup</code> refuses, or "Nothing to clean"</td>
+<td>Path is not exactly <code>/tmp/MacForensics</code> (or <code>/private/tmp/MacForensics</code>), or it is a symlink</td>
+<td>This guard is on purpose. USB output is never deleted by <code>--cleanup</code>.</td>
+</tr>
+<tr>
+<td>Run refused to start in <code>/tmp/MacForensics</code></td>
+<td>The directory is a symlink or owned by another user</td>
+<td>Inspect and remove it, or use <code>--output</code>.</td>
+</tr>
+<tr>
+<td>Stage2 or Stage3 wrote a new case folder</td>
+<td><code>--resume</code> was omitted</td>
+<td>Later stages do not auto-resume. Pass <code>--resume</code> or <code>--resume-folder</code>.</td>
+</tr>
+<tr>
+<td><code>--modules</code> rejected a name</td>
+<td>Typo or a Windows collector name</td>
+<td>The script exits and prints valid names. Use <code>Persistence</code>, not <code>ScheduledTasks</code>.</td>
+</tr>
+<tr>
+<td>Memory <code>NotPossible</code> or <code>Failed</code></td>
+<td>Apple Silicon, or osxpmem blocked by SIP on Intel</td>
+<td>Expected. Use volatile artifacts. See <a href="#7-memory-capture">section 7</a>.</td>
+</tr>
+<tr>
+<td><code>spctl</code> hangs or needs a network</td>
+<td>Notarization check contacts Apple for apps without a stapled ticket</td>
+<td>Use <code>--quick</code> on isolated networks.</td>
+</tr>
+<tr>
+<td>Archive missing</td>
+<td><code>--no-archive</code>, or zip/ditto/tar all failed</td>
+<td>Check <code>collection.log</code>. Try <code>--archive-format tar</code>. The case folder itself is still the evidence.</td>
+</tr>
+<tr>
+<td>Running it against a mounted disk image</td>
+<td>Not supported</td>
+<td>MacForensics reads the live system (<code>/Users</code>, <code>/Library</code>, live commands).</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="14-faq">14. FAQ</h2>
+<p><strong>Does MacForensics collect passwords or cookie values?</strong>
+No, not in parsed CSV or JSON. Cookie tables are host, name and timestamps only. Login tables are origin, username and times (Firefox usernames are encrypted and not read). <strong>Raw database copies</strong> (<code>--browser-raw-copy</code>, or the no-<code>sqlite3</code> fallback) <em>can</em> contain those secrets. Use <code>--skip-browser-history</code> or <code>--no-browser-data</code> if you need to avoid that.</p>
+<p><strong>Why is Full Disk Access required if I already used sudo?</strong>
+TCC is separate from root. Even root cannot read Safari, TCC.db, KnowledgeC or other users' protected folders unless the responsible app has FDA. The tool records gaps instead of prompting the user.</p>
+<p><strong>Should it look back 30 days for browsers?</strong>
+Yes, 30 is the default. Override with <code>--browser-days 7</code> (or another non-negative integer). The same value also bounds staging dirs, Spotlight and KnowledgeC.</p>
+<p><strong>Is there a password-protected output archive?</strong>
+Not built in. Apply your evidence-store encryption after you verify the manifest and the <code>.sha256</code> sidecar.</p>
+<p><strong>Does this replace a disk image?</strong>
+No. It is live triage, not a substitute for a full disk image or a logical collection (for example aftermath, mac_apt, or AXIOM). If the case may go to legal or HR, follow your organization's evidence-handling procedure first.</p>
+<p><strong>Can I test this on Linux?</strong>
+Yes, with caveats. <code>tests/run-linux-test.sh</code> builds synthetic Safari, Chrome, Firefox, Quarantine, KnowledgeC and TCC data (<code>tests/make_fixtures.py</code>) and runs the collector against it. Test-only hooks: <code>MF_USERS_ROOT</code> (fake <code>/Users</code>), <code>MF_TEST_PATH</code> (prepend, for example, a macOS-compatible awk), <code>MF_NO_PYTHON=1</code> (force the awk-only path). That is not a substitute for a lab Mac.</p>
+<hr />
+<h2 id="appendix-a-known-limitations">Appendix A: Known limitations</h2>
+<ul>
+<li><strong>Not yet validated on real macOS hardware or in Falcon RTR.</strong> Output parsing for <code>lsof -F</code>, <code>sfltool dumpbtm</code>, <code>profiles show</code>, <code>systemextensionsctl</code>, <code>kmutil</code>, <code>pluginkit</code>, <code>system_profiler</code> and <code>log show --style syslog</code> follows the documented formats but has not been run against live output. Apple changes these between releases; raw output is always kept in <code>raw/&lt;Module&gt;/</code>, so nothing is lost if a parser misses fields.</li>
+<li><strong>Full Disk Access</strong> is required for Safari, TCC, KnowledgeC, Trash, Downloads/Desktop and some per-user Library data. Root alone is not enough. Gaps are listed in <code>PermissionErrors.csv</code>.</li>
+<li><strong>Memory:</strong> no full RAM capture on Apple Silicon. On Intel it depends on a user-supplied tool that usually fails with SIP on macOS 11+. No process dumps.</li>
+<li><strong>Unified logs</strong> are retention-limited (often days to a few weeks) and queried with targeted predicates only, capped per query (2000 lines, 200 with <code>--quick</code>). They are not a full log archive; use <code>log collect</code> separately if you need one.</li>
+<li><strong>USB history:</strong> macOS keeps no persistent device registry. Only currently attached devices plus what the unified log still holds.</li>
+<li><strong>KnowledgeC</strong> is much less populated on macOS 14+ (Apple moved to Biome / SEGB, which is not parsed). The Biome folders are not collected.</li>
+<li><strong>Safari:</strong> <code>Cookies.binarycookies</code> is not parsed (metadata only; raw copy with <code>--browser-raw-copy</code>). Safari's extensions are listed through <code>pluginkit</code> and <code>Extensions.plist</code> (best effort). Shared file lists (<code>.sfl2</code> / <code>.sfl3</code>) and BTM files are copied, not decoded.</li>
+<li><strong>Notarization check</strong> (<code>spctl -a</code>) may contact Apple's servers for apps without a stapled ticket. Use <code>--quick</code> to skip it on isolated networks.</li>
+<li><strong>Reporting caps.</strong> HTML tables show 500 rows and the timeline 5000; the CSVs are complete. Browser history is capped at 5000 rows per profile (500 with <code>--quick</code>) and by <code>--browser-days</code> (default 30).</li>
+<li><strong>Raw browser database copies contain secrets</strong> (cookie values, encrypted password blobs) and must be handled as sensitive evidence.</li>
+<li><strong><code>--detach</code> after <code>runscript</code> returns</strong> is unverified on real sensors.</li>
+<li><strong>Not included:</strong> disk imaging, FSEvents, Biome, Apple Unified Log archive export, keychain analysis, iCloud / Mail / Messages content, Time Machine.</li>
+</ul>
+<hr />
+<h2 id="appendix-b-changelog">Appendix B: Changelog</h2>
+<h3 id="documentation-2026-12-01">Documentation (2026-12-01)</h3>
+<ul>
+<li>Reorganised this KB into numbered sections with a table of contents, a parameter table with examples, one subsection per collector, and more copy-paste command examples. README and <code>docs/RTR.md</code> were aligned with the same structure.</li>
+</ul>
+<h3 id="100-2026-11-30">1.0.0 (2026-11-30)</h3>
+<ul>
+<li>First release: 19 collectors with feature parity to WinForensics 1.5.0 where macOS has an equivalent (see Appendix C), staged/resumable runs, RTR mode, timeline, browsers, HTML report, manifest and archive.</li>
+</ul>
+<hr />
+<h2 id="appendix-c-parity-with-winforensics-150">Appendix C: Parity with WinForensics 1.5.0</h2>
+<table>
+<thead>
+<tr>
+<th>WinForensics</th>
+<th>MacForensics</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SystemInfo</td>
+<td>SystemInfo</td>
+<td>SIP / SSV / Gatekeeper / FileVault / Secure Boot / XProtect replace TPM / Secure Boot / hotfixes</td>
+</tr>
+<tr>
+<td>Users</td>
+<td>Users</td>
+<td>Plus SecureToken, hidden users, sudoers, SSH keys</td>
+</tr>
+<tr>
+<td>RegistryPersistence, ScheduledTasks, StartupFolders, WMIPersistence, Services</td>
+<td>Persistence</td>
+<td>launchd (agents, daemons, SMAppService), BTM, cron, at, periodic, emond, hooks, auth plugins, shell init files</td>
+</tr>
+<tr>
+<td>Drivers</td>
+<td>Extensions</td>
+<td>kexts and system extensions</td>
+</tr>
+<tr>
+<td>Applications</td>
+<td>Applications</td>
+<td>Plus notarization (<code>spctl</code>), quarantine xattr, pkg receipts</td>
+</tr>
+<tr>
+<td>Processes / Network / Firewall / Shares</td>
+<td>Processes / Network / Firewall / Sharing</td>
+<td>Application Firewall plus pf; remote-access services</td>
+</tr>
+<tr>
+<td>USBHistory</td>
+<td>Devices + UnifiedLogs (<code>usb</code>, <code>mounts</code>)</td>
+<td>macOS keeps no USBSTOR-style registry; history comes from unified logs (retention-limited)</td>
+</tr>
+<tr>
+<td>EventLogs</td>
+<td>UnifiedLogs</td>
+<td>13 targeted predicates</td>
+</tr>
+<tr>
+<td>Defender</td>
+<td>SystemInfo (XProtect) + UnifiedLogs (<code>xprotect</code>, <code>gatekeeper</code>)</td>
+<td>no exclusion lists exist on macOS</td>
+</tr>
+<tr>
+<td>BitLocker</td>
+<td>SystemInfo (FileVault)</td>
+<td></td>
+</tr>
+<tr>
+<td>Prefetch / RecentFiles</td>
+<td>RecentFiles (KnowledgeC, Spotlight, shared file lists, Downloads) + InstallHistory</td>
+<td></td>
+</tr>
+<tr>
+<td>PSHistory</td>
+<td>ShellHistory</td>
+<td></td>
+</tr>
+<tr>
+<td>—</td>
+<td>Profiles, TCC, Quarantine</td>
+<td>macOS-specific additions</td>
+</tr>
+<tr>
+<td>Browsers (Chromium, Firefox, IE / legacy Edge)</td>
+<td>Browsers (Safari, Chromium family, Firefox)</td>
+<td>IE / legacy Edge do not exist on macOS</td>
+</tr>
+<tr>
+<td>MemoryCapture (WinPmem / DumpIt)</td>
+<td>MemoryCapture</td>
+<td>Apple Silicon: impossible; Intel: user tool only</td>
+</tr>
+<tr>
+<td><code>-ProcessDumps</code></td>
+<td>—</td>
+<td><strong>Gap:</strong> no procdump equivalent on a stock Mac</td>
+</tr>
+<tr>
+<td><code>-LoadUserHives</code></td>
+<td>—</td>
+<td>Not needed: every local user's files are read directly (with root and FDA)</td>
+</tr>
+<tr>
+<td><code>-Stage</code>, <code>-Resume</code>, <code>-Detach</code>, <code>-RTR</code>, <code>-Cleanup</code>, <code>-Zip</code> / <code>-NoZip</code>, <code>-Quick</code>, <code>-Timeline</code>, browser options</td>
+<td>same, GNU-style</td>
+<td>Windows-style spellings accepted. Stage2/Stage3 auto-resume within 12 hours is Windows-only; on Mac always pass <code>--resume</code>.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="appendix-d-files-in-the-toolkit">Appendix D: Files in the toolkit</h2>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run-macforensics.sh</code></td>
+<td>Main script: options, environment checks, stages, report, manifest, archive</td>
+</tr>
+<tr>
+<td><code>lib/common.sh</code></td>
+<td>Helpers: CSV/JSON, timeouts, plist/sqlite/codesign helpers, findings, timeline, permission tracking</td>
+</tr>
+<tr>
+<td><code>lib/report.sh</code></td>
+<td>HTML report, merges, manifest</td>
+</tr>
+<tr>
+<td><code>modules/*.sh</code></td>
+<td>19 collectors (one function <code>collect_&lt;Name&gt;</code> each)</td>
+</tr>
+<tr>
+<td><code>build/build-rtr.sh</code></td>
+<td>Builds the single-file <code>rtr/macforensics-rtr.sh</code></td>
+</tr>
+<tr>
+<td><code>rtr/macforensics-rtr.sh</code></td>
+<td>Single-file version for RTR (or any one-file deployment)</td>
+</tr>
+<tr>
+<td><code>tools/README.txt</code></td>
+<td>Optional tools (memory capture); nothing bundled</td>
+</tr>
+<tr>
+<td><code>docs/RTR.md</code>, <code>docs/KB-MacForensics.*</code></td>
+<td>RTR guide, this KB</td>
+</tr>
+<tr>
+<td><code>tests/make_fixtures.py</code>, <code>tests/run-linux-test.sh</code></td>
+<td>Synthetic macOS data and smoke test for non-Mac test boxes</td>
+</tr>
+<tr>
+<td><code>README.md</code></td>
+<td>Short usage reference</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<p><em>MacForensics KB · v1.0.0 · Dec 1, 2026 · SOC/IR</em></p>
+<div class="footer">MacForensics KB · v1.0.0 · Dec 1, 2026 · SOC/IR</div></body></html>

@@ -1,0 +1,1033 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KB: WinForensics – Windows 11 Live Triage Toolkit</title><style>
+:root{--b:#0b3d91;--a:#00a3e0}
+body{font-family:-apple-system,'Segoe UI',Arial,Helvetica,sans-serif;max-width:1000px;margin:0 auto;padding:32px 40px;color:#1f2933;line-height:1.55;font-size:14px}
+h1{color:#fff;background:linear-gradient(90deg,var(--b),var(--a));padding:18px 22px;border-radius:8px;font-size:24px;margin-top:0;line-height:1.3}
+h2{color:var(--b);border-bottom:2px solid var(--a);padding-bottom:4px;margin-top:32px;page-break-after:avoid;break-after:avoid}
+h3{color:#173f73;margin-top:20px;page-break-after:avoid;break-after:avoid}
+h4{color:#173f73;margin-top:16px;page-break-after:avoid}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:12px;page-break-inside:auto}
+th{background:var(--b);color:#fff;text-align:left}
+th,td{border:1px solid #d5dbe3;padding:5px 8px;vertical-align:top;overflow-wrap:anywhere;word-break:break-word}
+tr:nth-child(even) td{background:#f5f8fc}
+tr{page-break-inside:avoid;break-inside:avoid}
+code{font-family:Menlo,Consolas,'Courier New',monospace;background:#eef2f7;padding:1px 4px;border-radius:3px;font-size:11.5px;overflow-wrap:anywhere}
+pre{background:#0f1b2d;color:#e6edf3;padding:12px 14px;border-radius:6px;overflow-x:auto;
+    white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;
+    page-break-inside:auto;break-inside:auto;font-size:11.5px;line-height:1.45}
+pre code{background:none;color:inherit;padding:0;font-size:inherit;white-space:inherit}
+td:first-child code{white-space:normal}
+blockquote{border-left:5px solid #e67e22;background:#fff6e9;margin:12px 0;padding:8px 14px;page-break-inside:avoid}
+a{color:var(--b)}hr{border:none;border-top:1px solid #d5dbe3;margin:26px 0}
+.footer{margin-top:40px;color:#7b8794;font-size:11px;border-top:1px solid #d5dbe3;padding-top:8px}
+@media print{
+  body{max-width:none;padding:0;font-size:11.5px}
+  h1{font-size:20px;padding:14px 16px}
+  h2{font-size:16px;margin-top:22px}
+  h3{font-size:13.5px}
+  pre{font-size:9.5px;padding:8px 10px}
+  table{font-size:9.5px}
+  code{font-size:9.5px}
+  a{text-decoration:none;color:inherit}
+}
+@page{size:A4;margin:14mm 12mm}
+
+</style></head><body>
+<h1 id="kb-winforensics-windows-11-live-triage-toolkit">KB: WinForensics – Windows 11 Live Triage Toolkit</h1>
+<p><strong>Version:</strong> WinForensics 1.5.0 · <strong>KB date:</strong> Dec 1, 2026 · <strong>Audience:</strong> SOC / Incident Response analysts</p>
+<blockquote>
+<p><strong>Status warning.</strong> WinForensics has passed PowerShell parser (syntax) checks and small offline tests. It has <strong>not yet been run on a real Windows 11 endpoint or through CrowdStrike Falcon RTR</strong>. Do a test run on a lab or non-critical machine before using it on a live incident. See <a href="#appendix-a-known-limitations">Appendix A: Known limitations</a>.</p>
+</blockquote>
+<p>This knowledge base is the full operator guide. For a short usage card see <code>README.md</code>. For Falcon-only detail see <code>docs/RTR.md</code>.</p>
+<hr />
+<h2 id="table-of-contents">Table of contents</h2>
+<ol>
+<li><a href="#1-overview-and-scope">Overview and scope</a></li>
+<li><a href="#2-requirements-and-preparation">Requirements and preparation</a></li>
+<li><a href="#3-quick-start">Quick start</a></li>
+<li><a href="#4-running-modes">Running modes</a></li>
+<li><a href="#5-parameter-reference">Parameter reference</a></li>
+<li><a href="#6-collectors">Collectors</a></li>
+<li><a href="#7-memory-capture">Memory capture</a></li>
+<li><a href="#8-browsers">Browsers</a></li>
+<li><a href="#9-timeline">Timeline</a></li>
+<li><a href="#10-report-and-findings">Report and findings</a></li>
+<li><a href="#11-crowdstrike-falcon-rtr">CrowdStrike Falcon RTR</a></li>
+<li><a href="#12-output-structure-and-evidence-handling">Output structure and evidence handling</a></li>
+<li><a href="#13-troubleshooting">Troubleshooting</a></li>
+<li><a href="#14-faq">FAQ</a>
+- <a href="#appendix-a-known-limitations">Appendix A: Known limitations</a>
+- <a href="#appendix-b-changelog">Appendix B: Changelog</a>
+- <a href="#appendix-c-macos-scheduled-task-helper">Appendix C: macOS scheduled-task helper</a>
+- <a href="#appendix-d-files-in-the-toolkit">Appendix D: Files in the toolkit</a></li>
+</ol>
+<hr />
+<h2 id="1-overview-and-scope">1. Overview and scope</h2>
+<p>WinForensics is a <strong>read-only PowerShell live-triage collector</strong> for <strong>one</strong> Windows machine. It is designed to run from a USB stick or through CrowdStrike Falcon Real Time Response (RTR). Windows 11 is the main target. It runs on <strong>Windows PowerShell 5.1</strong> (built into Windows 11) and <strong>PowerShell 7+</strong>. RTR always uses 5.1.</p>
+<p>It runs 22 modular collectors (<code>modules\*.ps1</code>) and writes, into a timestamped case folder:</p>
+<ul>
+<li>CSV and JSON for every dataset</li>
+<li>a self-contained <strong>HTML report</strong> (dashboard, suspicious findings, collapsible sections, optional timeline and browsers)</li>
+<li>a <strong>SHA256 manifest</strong> of output files</li>
+<li>optional <code>timeline.csv</code>, memory image, browser raw copies, and a results zip</li>
+</ul>
+<p><strong>In scope:</strong> live triage of a single host — volatile state, persistence, logs and artifacts, optional RAM capture, browser metadata, a merged timeline, and a heuristic findings list.</p>
+<p><strong>Out of scope:</strong> full disk imaging, MFT/USN journal, SRUM, Amcache/Shimcache parsing, decrypting passwords or cookie values, and multi-host orchestration. It does <strong>not</strong> replace a forensic image when the case may go to legal or HR.</p>
+<p>Findings are <strong>heuristic leads, not verdicts</strong>. Verify each one against the raw CSV.</p>
+<hr />
+<h2 id="2-requirements-and-preparation">2. Requirements and preparation</h2>
+<h3 id="21-requirements">2.1 Requirements</h3>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Administrator or SYSTEM</strong></td>
+<td>Needed for full results. Without admin the tool warns and continues with less data (no Security log, BitLocker, Secure Boot, memory capture, or <code>-LoadUserHives</code>; partial process owners and Appx). <code>Run-Forensics.bat</code> asks for elevation on its own.</td>
+</tr>
+<tr>
+<td><strong>PowerShell</strong></td>
+<td>Windows PowerShell 5.1 or PowerShell 7+. The <code>.bat</code> uses <code>pwsh</code> if it is installed, otherwise <code>powershell</code>. RTR always uses 5.1.</td>
+</tr>
+<tr>
+<td><strong>USB stick</strong></td>
+<td><strong>exFAT or NTFS</strong>. FAT32 cannot hold files over 4 GB, so a memory image will not fit. Size the stick for RAM plus about 10 percent if you plan to capture memory.</td>
+</tr>
+<tr>
+<td><strong>WinPmem</strong> (optional, not bundled)</td>
+<td>Needed for <code>-CaptureMemory</code>. Official releases: https://github.com/Velocidex/WinPmem/releases (for example <code>winpmem_mini_x64_rc2.exe</code> or <code>go-winpmem_amd64_*.exe</code>). Place the file in <code>tools\</code>. <code>DumpIt.exe</code> and <code>MagnetRAMCapture.exe</code> are also detected (Magnet support is best-effort).</td>
+</tr>
+<tr>
+<td><strong>procdump</strong> (optional, not bundled)</td>
+<td>Needed for <code>-ProcessDumps</code>. Put Sysinternals <code>procdump.exe</code> or <code>procdump64.exe</code> in <code>tools\</code>.</td>
+</tr>
+<tr>
+<td><strong>sqlite3.exe</strong> (optional, not bundled)</td>
+<td>Needed to <em>parse</em> browser SQLite databases on the host. Official build: https://www.sqlite.org/download.html (sqlite-tools-win-x64 zip). Place <code>sqlite3.exe</code> in <code>tools\</code>. PSSQLite or <code>System.Data.SQLite.dll</code> in <code>tools\</code> are also accepted. If none are present, raw databases are copied to <code>browsers\raw\</code> for offline analysis (those files may contain secrets).</td>
+</tr>
+</tbody>
+</table>
+<p>Follow your organization's approval for third-party binaries (WinPmem, procdump, sqlite3) before putting them on the stick. Record their SHA256 hashes. WinForensics logs the path, version and hash of any acquisition tool it runs.</p>
+<h3 id="22-usb-layout">2.2 USB layout</h3>
+<p>Copy the whole <code>WinForensics</code> folder to the stick, then add optional tools:</p>
+<pre><code>WinForensics\
+  Run-Forensics.bat
+  Invoke-WinForensics.ps1
+  modules\          22 collectors + _Common, _Report, _Timeline
+  tools\            optional binaries (see tools\README.txt) — nothing is bundled
+  rtr\              pre-built single-file script for Falcon
+  build\            Build-RTRScript.ps1 (rebuilds the RTR script after module changes)
+  docs\             this KB, RTR.md
+  macOS\            optional helper, not used on Windows
+  Output\           created at runtime (case folders). Do not pre-create as a substitute for -OutputPath on a read-only stick.
+</code></pre>
+<h3 id="23-unblocking-files">2.3 Unblocking files</h3>
+<p>If the toolkit was downloaded, Windows may mark the scripts as blocked. Unblock them <strong>on the analysis machine</strong> before copying to the USB stick:</p>
+<pre><code class="language-powershell"># Run inside the WinForensics folder on the analysis machine (not on the suspect host).
+Get-ChildItem -Recurse | Unblock-File
+</code></pre>
+<p><code>-ExecutionPolicy Bypass</code> (used by the <code>.bat</code> and the examples below) applies only to that process. Machine policy is not changed.</p>
+<h3 id="24-preparation-checklist">2.4 Preparation checklist</h3>
+<ol>
+<li>Open a case and get approval for live response and, if needed, memory capture or process dumps.</li>
+<li>Copy the toolkit to an exFAT or NTFS stick. Add approved tools to <code>tools\</code> and record their hashes.</li>
+<li>Unblock files as above if they came from a download.</li>
+<li>Decide the mode: interactive USB, <code>-Quick</code> triage, staged RTR, or a custom <code>-Modules</code> set.</li>
+<li>Plan where evidence will land (<code>Output\</code> on the stick, or <code>-OutputPath</code> on a writable volume).</li>
+</ol>
+<hr />
+<h2 id="3-quick-start">3. Quick start</h2>
+<ol>
+<li>Copy the whole <code>WinForensics</code> folder (with <code>tools\</code> if needed) to the USB stick.</li>
+<li>On the target, open the stick and <strong>double-click <code>Run-Forensics.bat</code></strong>. Accept the UAC prompt.</li>
+<li>Watch the progress bar. At the end a summary shows the findings count and the output path.</li>
+<li>Open <code>Output\&lt;HOST&gt;_&lt;yyyyMMdd_HHmmss&gt;\report.html</code> on your <strong>analysis machine</strong> (not on the suspect host if you can avoid it).</li>
+</ol>
+<p>Default full collection (elevated), output next to the script:</p>
+<pre><code class="language-powershell"># Preferred: the .bat self-elevates and forwards arguments.
+Run-Forensics.bat
+</code></pre>
+<pre><code class="language-powershell"># Same run, called directly from an already elevated prompt.
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinForensics.ps1
+</code></pre>
+<p>Quick first look (no hashing or signatures, fewer events, smaller browser cap):</p>
+<pre><code class="language-powershell"># Minutes, lower footprint. Use this while deciding whether to escalate.
+Run-Forensics.bat -Quick
+</code></pre>
+<hr />
+<h2 id="4-running-modes">4. Running modes</h2>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>How it starts</th>
+<th>Output root</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Interactive / USB</td>
+<td><code>Run-Forensics.bat</code> or the <code>.ps1</code> in a console</td>
+<td><code>&lt;script&gt;\Output\&lt;HOST&gt;_&lt;ts&gt;</code></td>
+<td>Progress bar and colours. Zip only if you pass <code>-Zip</code>.</td>
+</tr>
+<tr>
+<td>Elevated</td>
+<td>The <code>.bat</code> requests UAC; or an already elevated prompt</td>
+<td>Same</td>
+<td>Required for a complete collection.</td>
+</tr>
+<tr>
+<td>Quick</td>
+<td><code>-Quick</code></td>
+<td>Same</td>
+<td>Skips hashing, signatures and firewall rule listing; 1 day / 200 events per ID; 50 recent LNKs per user; 500 browser history rows per profile.</td>
+</tr>
+<tr>
+<td>Staged</td>
+<td><code>-Stage Memory</code>, <code>Stage1</code>, <code>Stage2</code> or <code>Stage3</code></td>
+<td>Same, or RTR temp</td>
+<td>Splits work to fit a timeout. <code>Stage3</code> also builds the timeline.</td>
+</tr>
+<tr>
+<td>Resume</td>
+<td><code>-Resume</code> or <code>-ResumeFolder &lt;path&gt;</code></td>
+<td>Reuses the case folder</td>
+<td>Skips collectors that already have <code>state\&lt;Module&gt;.xml</code>. Rebuilds the report, timeline, manifest and zip from <strong>all</strong> stages.</td>
+</tr>
+<tr>
+<td>Detach</td>
+<td><code>-Detach</code></td>
+<td>Same</td>
+<td>Starts a hidden <code>powershell.exe</code> child and returns at once. Poll <code>status.txt</code>. Behaviour after RTR <code>runscript</code> returns is <strong>unverified</strong>.</td>
+</tr>
+<tr>
+<td>RTR</td>
+<td><code>-RTR</code>, or auto when running as SYSTEM (<code>S-1-5-18</code>) and non-interactive</td>
+<td><code>C:\Windows\Temp\WinForensics\&lt;HOST&gt;_&lt;ts&gt;</code></td>
+<td>No progress or colours. Always zips unless <code>-NoZip</code>. Compact stdout summary.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Stage map</strong> (memory is not a named <code>-Modules</code> collector; it is controlled with <code>-CaptureMemory</code>, <code>-ProcessDumps</code> or <code>-Stage Memory</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Collectors</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Memory</code></td>
+<td>MemoryCapture only (RAM image and optional procdump). Runs first when combined with <code>All</code> or <code>Stage1</code>.</td>
+</tr>
+<tr>
+<td><code>Stage1</code> (volatile)</td>
+<td>SystemInfo, Processes, Network, Users, Shares, Defender, Firewall, BitLocker</td>
+</tr>
+<tr>
+<td><code>Stage2</code> (persistence)</td>
+<td>RegistryPersistence, Services, ScheduledTasks, StartupFolders, WMIPersistence, Drivers, Applications, USBHistory</td>
+</tr>
+<tr>
+<td><code>Stage3</code> (logs and artifacts)</td>
+<td>EventLogs, Prefetch, RecentFiles, PSHistory, Browsers, and the timeline</td>
+</tr>
+<tr>
+<td><code>All</code> (default)</td>
+<td>Stage1 + Stage2 + Stage3. Add <code>-CaptureMemory</code> if you also want a RAM image.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Important behaviours</strong></p>
+<ul>
+<li><strong><code>-Modules</code> overrides <code>-Stage</code>.</strong> The stage list is ignored for which collectors run. Unknown names are dropped silently. Memory still follows the rule below.</li>
+<li><strong>Memory runs only with <code>-Stage All</code>, <code>Memory</code> or <code>Stage1</code>.</strong> Passing <code>-CaptureMemory</code> with <code>-Stage Stage2</code> or <code>Stage3</code> does not capture RAM.</li>
+<li><strong><code>Stage3</code> turns the timeline on</strong> even if <code>-Modules</code> narrows the collector list (for example <code>-Stage Stage3 -Modules Browsers</code>).</li>
+<li><strong>Automatic resume:</strong> <code>-Stage Stage2</code> or <code>Stage3</code> reuses the newest <code>&lt;HOST&gt;_*</code> case folder under the output root if it has a <code>state\</code> directory and was written in the <strong>last 12 hours</strong>. <code>-Resume</code> forces reuse of the newest folder even if it is older. <code>-ResumeFolder</code> picks one explicitly.</li>
+<li><strong>Resume skip rule:</strong> a collector is skipped if <code>state\&lt;Module&gt;.xml</code> exists. That includes collectors that finished with <code>Error</code>. To retry a failed collector, name it: <code>-Resume -Modules EventLogs</code>.</li>
+<li><strong><code>-Cleanup</code> refuses the default USB output root.</strong> Cleanup only deletes a path that ends in <code>\WinForensics</code>. On USB the default root is <code>&lt;stick&gt;\WinForensics\Output</code>, so cleanup refuses it. That is intended: copy and delete USB evidence by hand.</li>
+</ul>
+<hr />
+<h2 id="5-parameter-reference">5. Parameter reference</h2>
+<p>These are all of the parameters from the <code>param()</code> block of <code>Invoke-WinForensics.ps1</code> (v1.5.0). There are no others. The build script <code>build\Build-RTRScript.ps1</code> has one parameter, <code>-OutFile</code> (default <code>rtr\Invoke-WinForensics-RTR.ps1</code>).</p>
+<p>Collector names for <code>-Modules</code>: <code>SystemInfo</code>, <code>Processes</code>, <code>Network</code>, <code>Users</code>, <code>Shares</code>, <code>Defender</code>, <code>Firewall</code>, <code>BitLocker</code>, <code>RegistryPersistence</code>, <code>Services</code>, <code>ScheduledTasks</code>, <code>StartupFolders</code>, <code>WMIPersistence</code>, <code>Drivers</code>, <code>Applications</code>, <code>USBHistory</code>, <code>EventLogs</code>, <code>Prefetch</code>, <code>RecentFiles</code>, <code>PSHistory</code>, <code>Browsers</code>. Memory is not in this list.</p>
+<p>Lists are comma-separated. Spaces after commas are trimmed; in RTR, omit spaces to be safe (<code>SystemInfo,Processes</code>).</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Default</th>
+<th>Description</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-OutputPath</code></td>
+<td><code>&lt;script&gt;\Output</code> (RTR: <code>C:\Windows\Temp\WinForensics</code>)</td>
+<td>Base folder. A <code>&lt;HOST&gt;_&lt;timestamp&gt;</code> case folder is created inside it.</td>
+<td><code>-OutputPath E:\Cases\IR-042</code></td>
+</tr>
+<tr>
+<td><code>-Modules</code></td>
+<td>all collectors for the chosen <code>-Stage</code></td>
+<td>Run only these collectors. <strong>Overrides <code>-Stage</code>.</strong> Unknown names are ignored.</td>
+<td><code>-Modules SystemInfo,Processes,Network</code></td>
+</tr>
+<tr>
+<td><code>-Stage</code></td>
+<td><code>All</code></td>
+<td><code>All</code>, <code>Memory</code>, <code>Stage1</code>, <code>Stage2</code> or <code>Stage3</code>. <code>Stage3</code> also builds the timeline.</td>
+<td><code>-Stage Stage1</code></td>
+</tr>
+<tr>
+<td><code>-SkipEventLogs</code></td>
+<td>off</td>
+<td>Leave out the EventLogs collector.</td>
+<td><code>-SkipEventLogs</code></td>
+</tr>
+<tr>
+<td><code>-Quick</code></td>
+<td>off</td>
+<td>No hashing or signature checks; no firewall rule listing; event logs 1 day / 200 per ID (default 7 days / 2000); recent LNKs 50 per user (default 500); browser history cap 500 rows per profile (default 5000).</td>
+<td><code>-Quick</code></td>
+</tr>
+<tr>
+<td><code>-CaptureMemory</code></td>
+<td>off</td>
+<td>Acquire RAM with a tool from the tools folder, <strong>before</strong> any other collector. Only with <code>-Stage All</code>, <code>Memory</code> or <code>Stage1</code>.</td>
+<td><code>-CaptureMemory</code></td>
+</tr>
+<tr>
+<td><code>-ProcessDumps</code></td>
+<td>(none)</td>
+<td>Process names or PIDs to dump with procdump (<code>-ma</code>). Also starts the memory step. Requires <code>procdump.exe</code> in the tools folder.</td>
+<td><code>-ProcessDumps lsass,1234</code></td>
+</tr>
+<tr>
+<td><code>-ToolsPath</code></td>
+<td><code>&lt;script&gt;\tools</code> (RTR: <code>&lt;OutputPath&gt;\tools</code>)</td>
+<td>Folder searched for WinPmem, DumpIt, Magnet, procdump and sqlite3.</td>
+<td><code>-ToolsPath D:\WF\tools</code></td>
+</tr>
+<tr>
+<td><code>-Timeline</code></td>
+<td>off (on with <code>Stage3</code>)</td>
+<td>Build <code>timeline.csv</code> and the Timeline section in the report.</td>
+<td><code>-Timeline</code></td>
+</tr>
+<tr>
+<td><code>-RTR</code></td>
+<td>auto</td>
+<td>RTR mode: no progress bar or colours, output under <code>C:\Windows\Temp\WinForensics</code>, always zips, short stdout summary. Turns on automatically when running as SYSTEM in a non-interactive session.</td>
+<td><code>-RTR</code></td>
+</tr>
+<tr>
+<td><code>-Resume</code></td>
+<td>off</td>
+<td>Reuse the newest <code>&lt;HOST&gt;_*</code> case folder and skip collectors that already have state.</td>
+<td><code>-Resume</code></td>
+</tr>
+<tr>
+<td><code>-ResumeFolder</code></td>
+<td>(none)</td>
+<td>Reuse this case folder.</td>
+<td><code>-ResumeFolder C:\Windows\Temp\WinForensics\HOST01_20261201_140000</code></td>
+</tr>
+<tr>
+<td><code>-LoadUserHives</code></td>
+<td>off</td>
+<td>Also read <strong>logged-off</strong> users' registry by loading a <em>copy</em> of their <code>NTUSER.DAT</code> (admin required; unloaded at the end).</td>
+<td><code>-LoadUserHives</code></td>
+</tr>
+<tr>
+<td><code>-Detach</code></td>
+<td>off</td>
+<td>Relaunch in a hidden background <code>powershell.exe</code> and return at once; poll <code>status.txt</code>.</td>
+<td><code>-Detach</code></td>
+</tr>
+<tr>
+<td><code>-Zip</code></td>
+<td>off (on in RTR)</td>
+<td>Create <code>&lt;case&gt;.zip</code> (leaves out <code>memory\</code>, <code>state\</code> and <code>status.txt</code>).</td>
+<td><code>-Zip</code></td>
+</tr>
+<tr>
+<td><code>-NoZip</code></td>
+<td>off</td>
+<td>Turn off zipping, including in RTR.</td>
+<td><code>-NoZip</code></td>
+</tr>
+<tr>
+<td><code>-Cleanup</code></td>
+<td>off</td>
+<td>Unload leftover <code>HKU\WF_*</code> hives, delete <code>C:\Windows\Temp\WF_hivework</code> and the output root, <strong>only if that path ends in <code>\WinForensics</code></strong>. Then exits.</td>
+<td><code>-Cleanup</code></td>
+</tr>
+<tr>
+<td><code>-NoBrowserData</code></td>
+<td>off</td>
+<td>Skip the Browsers collector entirely.</td>
+<td><code>-NoBrowserData</code></td>
+</tr>
+<tr>
+<td><code>-SkipBrowserHistory</code></td>
+<td>off</td>
+<td>Inventory, extensions, policies, settings, BHOs and the legacy Edge package listing only. No history, downloads, cookie or login metadata, searches, top sites, autofill counts, IE TypedURLs or WebCache copy.</td>
+<td><code>-SkipBrowserHistory</code></td>
+</tr>
+<tr>
+<td><code>-BrowserRawCopy</code></td>
+<td>off</td>
+<td>Also copy browser SQLite databases (and Firefox <code>logins.json</code>) into <code>browsers\raw\</code> with SHA256, even when they were parsed. <strong>Raw databases may contain cookie values and encrypted passwords.</strong> Automatic fallback when no SQLite engine is present.</td>
+<td><code>-BrowserRawCopy</code></td>
+</tr>
+<tr>
+<td><code>-BrowserDays</code></td>
+<td>30</td>
+<td>How far back to read history, downloads and IE TypedURLs, in days.</td>
+<td><code>-BrowserDays 7</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="51-command-examples">5.1 Command examples</h3>
+<pre><code class="language-powershell"># Quick triage of a few high-value collectors.
+Run-Forensics.bat -Quick -Modules SystemInfo,Processes,Network,ScheduledTasks,RegistryPersistence
+</code></pre>
+<pre><code class="language-powershell"># Full collection with RAM image and timeline. Stick must be exFAT/NTFS and large enough for RAM + 10%.
+Run-Forensics.bat -CaptureMemory -Timeline -LoadUserHives
+</code></pre>
+<pre><code class="language-powershell"># Browsers only, last 7 days, keep hashed raw database copies (sensitive).
+.\Invoke-WinForensics.ps1 -Modules Browsers -BrowserDays 7 -BrowserRawCopy -LoadUserHives
+</code></pre>
+<pre><code class="language-powershell"># Write evidence to a dedicated volume instead of the USB Output folder.
+.\Invoke-WinForensics.ps1 -Timeline -OutputPath E:\Cases\IR-2026-042
+</code></pre>
+<pre><code class="language-powershell"># Skip heavy event-log queries during a first pass.
+.\Invoke-WinForensics.ps1 -Quick -SkipEventLogs -Timeline
+</code></pre>
+<pre><code class="language-powershell"># Local zip of the results (memory\ is still left out of the zip).
+.\Invoke-WinForensics.ps1 -Timeline -Zip
+</code></pre>
+<pre><code class="language-powershell"># Arguments with spaces survive UAC elevation through the .bat.
+Run-Forensics.bat -OutputPath &quot;E:\IR Cases\Host 01&quot; -Timeline
+</code></pre>
+<pre><code class="language-powershell"># Rebuild the single-file Falcon script after you change a module (on an analysis machine with PowerShell).
+powershell -ExecutionPolicy Bypass -File .\build\Build-RTRScript.ps1
+</code></pre>
+<hr />
+<h2 id="6-collectors">6. Collectors</h2>
+<p>Each collector lives in <code>modules\&lt;Name&gt;.ps1</code>, runs inside try/catch with timing, and is written to <code>data\&lt;Name&gt;_&lt;Dataset&gt;.csv</code> and <code>.json</code>. One failing collector never stops the run. MemoryCapture is optional and is documented fully in <a href="#7-memory-capture">section 7</a>. Browsers is documented fully in <a href="#8-browsers">section 8</a>.</p>
+<h3 id="61-systeminfo">6.1 SystemInfo</h3>
+<p><strong>What it collects.</strong> OS build and UBR, install date, uptime, last boot, BIOS, TPM, Secure Boot, time zone, and installed hotfixes.</p>
+<p><strong>Output files.</strong> <code>data\SystemInfo_Summary.csv</code>, <code>data\SystemInfo_HotFixes.csv</code>.</p>
+<p><strong>Key fields.</strong> ComputerName, Domain, Manufacturer, Model, OS, Version, DisplayVersion, Build, InstallDate, LastBoot, UptimeHours, TimeZone, CollectedAtUTC, BIOSVendor, BIOSVersion, BIOSSerial, SecureBoot, TPMPresent, TPMEnabled; hotfix ID and installed-on date.</p>
+<p><strong>Heuristics.</strong> Secure Boot off (High/Medium depending on context in the report — flagged when off), no TPM.</p>
+<p><strong>Related switches.</strong> Always in Stage1 / All. Not changed by <code>-Quick</code>.</p>
+<h3 id="62-users">6.2 Users</h3>
+<p><strong>What it collects.</strong> Local user accounts, group membership, logon sessions, <code>quser</code> interactive sessions, and profiles.</p>
+<p><strong>Output files.</strong> <code>data\Users_LocalUsers.csv</code>, <code>Users_LocalGroups.csv</code>, <code>Users_LogonSessions.csv</code>, <code>Users_InteractiveSessions.csv</code>, <code>Users_Profiles.csv</code>.</p>
+<p><strong>Key fields.</strong> Name, SID, Disabled, PasswordRequired, LastLogon; Group, Members; LogonType, StartTime, Account; profile path.</p>
+<p><strong>Heuristics.</strong> Enabled Guest; non-default local administrators (Low).</p>
+<p><strong>Related switches.</strong> Stage1 / All. <code>-LoadUserHives</code> is not required for the profile list (it walks <code>C:\Users</code>).</p>
+<h3 id="63-processes">6.3 Processes</h3>
+<p><strong>What it collects.</strong> Running processes with parent, command line, owner, signature and SHA256.</p>
+<p><strong>Output files.</strong> <code>data\Processes_Processes.csv</code>.</p>
+<p><strong>Key fields.</strong> PID, PPID, Parent, Name, Path, CommandLine, Owner, Created, SigStatus, Signer, SHA256.</p>
+<p><strong>Heuristics.</strong> LOLBin-style command lines; system process names from the wrong path; Office or browser spawning a shell; unsigned binaries (Low); user-writable path (Medium).</p>
+<p><strong>Related switches.</strong> Stage1 / All. <code>-Quick</code> skips signature and hash checks (SigStatus/SHA256 left empty).</p>
+<h3 id="64-network">6.4 Network</h3>
+<p><strong>What it collects.</strong> TCP and UDP connections with owning process, listeners, DNS cache, ARP, IP configuration, the hosts file, and per-user proxy settings.</p>
+<p><strong>Output files.</strong> <code>data\Network_TCP.csv</code>, <code>Network_UDP.csv</code>, <code>Network_Listening.csv</code>, <code>Network_DNSCache.csv</code>, <code>Network_ARP.csv</code>, <code>Network_IPConfig.csv</code>, <code>Network_HostsFile.csv</code>, <code>Network_Proxy.csv</code>.</p>
+<p><strong>Key fields.</strong> Proto, LocalAddress, LocalPort, RemoteAddress, RemotePort, State, PID, Process; Interface, IPv4, Gateway, DNS; User, ProxyEnable, ProxyServer, AutoConfigURL; hosts Entry.</p>
+<p><strong>Heuristics.</strong> Scripting hosts with outbound connections; suspicious ports; custom hosts entries.</p>
+<p><strong>Related switches.</strong> Stage1 / All.</p>
+<h3 id="65-shares">6.5 Shares</h3>
+<p><strong>What it collects.</strong> SMB shares, mapped drives and SMB sessions. SMBv1 being enabled is raised as a finding only; it is not a separate CSV.</p>
+<p><strong>Output files.</strong> <code>data\Shares_Shares.csv</code>, <code>Shares_MappedDrives.csv</code>, <code>Shares_SmbSessions.csv</code>.</p>
+<p><strong>Key fields.</strong> Name, Path, Description, Type; mapped drive Name, ProviderName; ClientComputerName, ClientUserName, NumOpens.</p>
+<p><strong>Heuristics.</strong> Non-admin shares (Low); SMBv1 server protocol enabled (Medium).</p>
+<p><strong>Related switches.</strong> Stage1 / All.</p>
+<h3 id="66-defender">6.6 Defender</h3>
+<p><strong>What it collects.</strong> Microsoft Defender status, exclusions, detections, and ASR / controlled-folder / PUA preferences.</p>
+<p><strong>Output files.</strong> <code>data\Defender_Status.csv</code>, <code>Defender_Exclusions.csv</code>, <code>Defender_Detections.csv</code>, <code>Defender_ASRRules.csv</code>.</p>
+<p><strong>Key fields.</strong> RealTimeProtectionEnabled, IsTamperProtected and related status flags; exclusion Type and Value; detection metadata; ASR rule settings.</p>
+<p><strong>Heuristics.</strong> Real-time protection off (High); tamper protection off (Medium); exclusions and detections.</p>
+<p><strong>Related switches.</strong> Stage1 / All.</p>
+<h3 id="67-firewall">6.7 Firewall</h3>
+<p><strong>What it collects.</strong> Profile state and, unless <code>-Quick</code>, custom (ungrouped) inbound allow rules.</p>
+<p><strong>Output files.</strong> <code>data\Firewall_Profiles.csv</code>, <code>Firewall_CustomInboundAllowRules.csv</code>.</p>
+<p><strong>Key fields.</strong> Name, Enabled, DefaultInboundAction, DefaultOutboundAction, LogAllowed, LogBlocked; rule Name, Profile, Program, Protocol, LocalPort.</p>
+<p><strong>Heuristics.</strong> A disabled profile is High.</p>
+<p><strong>Related switches.</strong> Stage1 / All. <code>-Quick</code> skips the rule listing.</p>
+<h3 id="68-bitlocker">6.8 BitLocker</h3>
+<p><strong>What it collects.</strong> Volume protection state, method, percentage and protectors.</p>
+<p><strong>Output files.</strong> <code>data\BitLocker_Volumes.csv</code>.</p>
+<p><strong>Key fields.</strong> Mount, VolumeType, Protection, Status, Method, Percent, Protectors.</p>
+<p><strong>Heuristics.</strong> Operating-system volume not protected (Medium). Requires admin.</p>
+<p><strong>Related switches.</strong> Stage1 / All.</p>
+<h3 id="69-registrypersistence">6.9 RegistryPersistence</h3>
+<p><strong>What it collects.</strong> Run and RunOnce (HKLM and every loaded user hive), Winlogon, Image File Execution Options, AppInit_DLLs, LSA, WDigest, shell extensions and BHOs, and service ImagePath / ServiceDll from the registry.</p>
+<p><strong>Output files.</strong> <code>data\RegistryPersistence_Autoruns.csv</code>, <code>RegistryPersistence_ServiceRegistry.csv</code>, <code>RegistryPersistence_UserHivesScanned.csv</code>.</p>
+<p><strong>Key fields.</strong> Key, Name, Value, Type; Service, ImagePath, ServiceDll, Start, Type.</p>
+<p><strong>Heuristics.</strong> LOLBin or encoded autoruns; non-default Shell or Userinit; IFEO Debugger; AppInit DLLs; WDigest <code>UseLogonCredential=1</code>.</p>
+<p><strong>Related switches.</strong> Stage2 / All. Use <code>-LoadUserHives</code> so logged-off users' Run keys are included.</p>
+<h3 id="610-services">6.10 Services</h3>
+<p><strong>What it collects.</strong> All services with binary path, signer and hash, plus a non-Microsoft subset.</p>
+<p><strong>Output files.</strong> <code>data\Services_Services.csv</code>, <code>Services_NonMicrosoft.csv</code>.</p>
+<p><strong>Key fields.</strong> Name, DisplayName, State, StartMode, StartName, PathName, Binary, NonMicrosoft, UnquotedPath, SigStatus, Signer, SHA256.</p>
+<p><strong>Heuristics.</strong> Unquoted paths, user-writable binary, LOLBin command, missing binary.</p>
+<p><strong>Related switches.</strong> Stage2 / All. <code>-Quick</code> skips signature and hash checks.</p>
+<h3 id="611-scheduledtasks">6.11 ScheduledTasks</h3>
+<p><strong>What it collects.</strong> All scheduled tasks with actions, triggers, author, RunAs, registration date, and last or next run.</p>
+<p><strong>Output files.</strong> <code>data\ScheduledTasks_Tasks.csv</code>, <code>ScheduledTasks_NonMicrosoft.csv</code>.</p>
+<p><strong>Key fields.</strong> TaskPath, TaskName, State, Author, RegistrationDate, RunAs, RunLevel, Hidden, Actions, Triggers, last/next run and last result when present.</p>
+<p><strong>Heuristics.</strong> Suspicious actions, user-writable paths, hidden non-Microsoft tasks.</p>
+<p><strong>Related switches.</strong> Stage2 / All.</p>
+<h3 id="612-startupfolders">6.12 StartupFolders</h3>
+<p><strong>What it collects.</strong> All-users and per-user Startup folder items, <code>.lnk</code> targets and hashes.</p>
+<p><strong>Output files.</strong> <code>data\StartupFolders_Items.csv</code>.</p>
+<p><strong>Key fields.</strong> Folder, File, Target, Created, Modified, SHA256.</p>
+<p><strong>Heuristics.</strong> Scripts or executables in Startup.</p>
+<p><strong>Related switches.</strong> Stage2 / All.</p>
+<h3 id="613-wmipersistence">6.13 WMIPersistence</h3>
+<p><strong>What it collects.</strong> <code>root\subscription</code> event filters, consumers and bindings.</p>
+<p><strong>Output files.</strong> <code>data\WMIPersistence_Filters.csv</code>, <code>WMIPersistence_Consumers.csv</code>, <code>WMIPersistence_Bindings.csv</code>.</p>
+<p><strong>Key fields.</strong> Filter Name, Query; consumer Class, Name, CommandLine, Executable, Script; Filter-to-Consumer binding.</p>
+<p><strong>Heuristics.</strong> Any non-default event consumer is High (<code>SCM Event Log Consumer</code> and <code>BVTConsumer</code> excluded).</p>
+<p><strong>Related switches.</strong> Stage2 / All.</p>
+<h3 id="614-drivers">6.14 Drivers</h3>
+<p><strong>What it collects.</strong> System drivers with path, signature and SHA256, plus PnP signed-driver information.</p>
+<p><strong>Output files.</strong> <code>data\Drivers_SystemDrivers.csv</code>, <code>Drivers_PnPSignedDrivers.csv</code>.</p>
+<p><strong>Key fields.</strong> Name, DisplayName, State, StartMode, Path, SigStatus, Signer, SHA256.</p>
+<p><strong>Heuristics.</strong> Running unsigned or invalid driver (High); driver in an unusual path (High).</p>
+<p><strong>Related switches.</strong> Stage2 / All. <code>-Quick</code> skips signature and hash checks.</p>
+<h3 id="615-applications">6.15 Applications</h3>
+<p><strong>What it collects.</strong> Uninstall registry entries (x64, x86, per-user) and Appx packages.</p>
+<p><strong>Output files.</strong> <code>data\Applications_Installed.csv</code>, <code>Applications_Appx.csv</code>.</p>
+<p><strong>Key fields.</strong> Name, Version, Publisher, InstallDate, InstallLocation, UninstallString, Hive.</p>
+<p><strong>Heuristics.</strong> Installed in the last 14 days (Low); remote-access or dual-use tools; sideloaded Appx.</p>
+<p><strong>Related switches.</strong> Stage2 / All. <code>-LoadUserHives</code> adds logged-off users' uninstall keys.</p>
+<h3 id="616-usbhistory">6.16 USBHistory</h3>
+<p><strong>What it collects.</strong> USBSTOR (first install and last arrival), USB enumeration, MountedDevices, and currently attached PnP devices.</p>
+<p><strong>Output files.</strong> <code>data\USBHistory_USBSTOR.csv</code>, <code>USBHistory_USBDevices.csv</code>, <code>USBHistory_MountedDevices.csv</code>, <code>USBHistory_PnPCurrent.csv</code>.</p>
+<p><strong>Key fields.</strong> Device, Serial, FriendlyName, FirstInstall, LastArrival; VidPid, Instance, Description.</p>
+<p><strong>Heuristics.</strong> None by default (feeds the timeline). Your collection stick will appear here — document it.</p>
+<p><strong>Related switches.</strong> Stage2 / All.</p>
+<h3 id="617-eventlogs">6.17 EventLogs</h3>
+<p><strong>What it collects.</strong> Targeted Windows Event Log queries for the last 7 days (1 day with <code>-Quick</code>), up to 2000 events per ID (200 with <code>-Quick</code>): Security 4624, 4625, 4688, 4720, 1102; System 104, 7045; PowerShell 4104 (script-block text truncated at 2000 characters).</p>
+<p><strong>Output files.</strong> <code>data\EventLogs_Logon4624.csv</code>, <code>EventLogs_FailedLogon4625.csv</code>, <code>EventLogs_ProcessCreate4688.csv</code>, <code>EventLogs_UserCreated4720.csv</code>, <code>EventLogs_LogCleared1102.csv</code>, <code>EventLogs_ServiceInstall7045.csv</code>, <code>EventLogs_LogCleared104.csv</code>, <code>EventLogs_PSScriptBlock4104.csv</code>.</p>
+<p><strong>Key fields.</strong> TimeCreated, Id, plus the event's EventData fields (for example TargetUserName, IpAddress, LogonType, CommandLine, ScriptBlockText, ServiceName, ImagePath).</p>
+<p><strong>Heuristics.</strong> Log cleared (High); 20 or more failed logons (Medium); new accounts; suspicious service installs; suspicious script blocks; RDP logons (Low).</p>
+<p><strong>Related switches.</strong> Stage3 / All. <code>-SkipEventLogs</code> leaves this collector out. <code>-Quick</code> shortens the window and cap. 4688 and 4104 are empty unless the corresponding audit policy is on — that means "not logged", not "nothing happened". Requires admin for the Security log.</p>
+<h3 id="618-prefetch">6.18 Prefetch</h3>
+<p><strong>What it collects.</strong> A listing of <code>.pf</code> files with created and modified times. Files are <strong>not</strong> parsed (no run count or loaded-module list).</p>
+<p><strong>Output files.</strong> <code>data\Prefetch_Prefetch.csv</code>.</p>
+<p><strong>Key fields.</strong> Executable (name derived from the prefetch file name), Name, CreationTime, LastWriteTime, Length.</p>
+<p><strong>Heuristics.</strong> Known offensive or dual-use tool names (mimikatz, psexec, procdump, rclone, and similar) are High.</p>
+<p><strong>Related switches.</strong> Stage3 / All.</p>
+<h3 id="619-recentfiles">6.19 RecentFiles</h3>
+<p><strong>What it collects.</strong> Recent shortcut (LNK) files, RunMRU, TypedPaths, and Downloads/Desktop files from the last 7 days with Zone.Identifier.</p>
+<p><strong>Output files.</strong> <code>data\RecentFiles_RecentLnk.csv</code>, <code>RecentFiles_RunMRU.csv</code>, <code>RecentFiles_TypedPaths.csv</code>, <code>RecentFiles_RecentDownloadsDesktop.csv</code>.</p>
+<p><strong>Key fields.</strong> User, Link, Target, Accessed; RunMRU Name/Value; Folder, File, Size, Modified, ZoneId.</p>
+<p><strong>Heuristics.</strong> None by default (feeds the timeline).</p>
+<p><strong>Related switches.</strong> Stage3 / All. <code>-Quick</code> limits recent LNKs to 50 per user (default 500).</p>
+<h3 id="620-pshistory">6.20 PSHistory</h3>
+<p><strong>What it collects.</strong> PSReadLine <code>ConsoleHost_history.txt</code> for every user profile under <code>C:\Users</code>.</p>
+<p><strong>Output files.</strong> <code>data\PSHistory_History.csv</code>.</p>
+<p><strong>Key fields.</strong> User, Line, Command.</p>
+<p><strong>Heuristics.</strong> Download cradles, Defender tampering, <code>vssadmin</code>, log clearing.</p>
+<p><strong>Related switches.</strong> Stage3 / All.</p>
+<h3 id="621-browsers">6.21 Browsers</h3>
+<p>See <a href="#8-browsers">section 8</a>. Stage3 / All. Switches: <code>-NoBrowserData</code>, <code>-SkipBrowserHistory</code>, <code>-BrowserRawCopy</code>, <code>-BrowserDays</code>, <code>-Quick</code>, <code>-LoadUserHives</code>, <code>-ToolsPath</code>.</p>
+<h3 id="622-memorycapture">6.22 MemoryCapture</h3>
+<p>See <a href="#7-memory-capture">section 7</a>. Not selected with <code>-Modules</code>. Switches: <code>-CaptureMemory</code>, <code>-ProcessDumps</code>, <code>-Stage Memory</code>, <code>-ToolsPath</code>.</p>
+<hr />
+<h2 id="7-memory-capture">7. Memory capture</h2>
+<p>PowerShell cannot read physical RAM. <code>-CaptureMemory</code> looks for an external tool in <code>tools\</code> (or <code>-ToolsPath</code>). <strong>No tool is bundled.</strong></p>
+<p>Detection order by file name: WinPmem (<code>winpmem</code> in the name, including <code>go-winpmem</code>), then <code>DumpIt</code>, then Magnet RAM Capture (<code>magnet</code> or a name starting with <code>mrc</code>).</p>
+<pre><code class="language-powershell"># Place an approved WinPmem build in tools\, then capture RAM first and continue with a full collection.
+# Image: Output\&lt;HOST&gt;_&lt;ts&gt;\memory\&lt;HOST&gt;_mem.raw  (DumpIt uses .dmp).
+Run-Forensics.bat -CaptureMemory -Timeline
+</code></pre>
+<pre><code class="language-powershell"># RAM only, then stop. Useful when you will collect the rest later with -Resume / -Stage Stage1.
+.\Invoke-WinForensics.ps1 -Stage Memory
+</code></pre>
+<pre><code class="language-powershell"># Optional process dumps. Coordinate with EDR owners before dumping lsass — this will very likely alert.
+# Requires procdump.exe or procdump64.exe in tools\. comsvcs.dll / rundll32 MiniDump is deliberately not used.
+.\Invoke-WinForensics.ps1 -CaptureMemory -ProcessDumps lsass,1234
+</code></pre>
+<p><strong>Behaviour</strong></p>
+<ul>
+<li>Runs <strong>before</strong> every other collector (order of volatility). Requires Administrator. Only with <code>-Stage All</code>, <code>Memory</code> or <code>Stage1</code>.</li>
+<li>Checks free space on the output volume is at least <strong>1.1 × installed RAM</strong>; otherwise it skips and records the reason.</li>
+<li>Image path: <code>&lt;case&gt;\memory\&lt;HOST&gt;_mem.raw</code> (DumpIt: <code>.dmp</code>). SHA256, tool path, version, hash, start and end time, and exit code go to <code>data\MemoryCapture_Acquisition.csv</code>, <code>collection.log</code> and <code>summary.txt</code>.</li>
+<li>Tool stdout and stderr go to <code>memory\tool_stdout.txt</code> and <code>memory\tool_stderr.txt</code>.</li>
+<li>Always records pagefile, hiberfil and swapfile presence and sizes, hibernation, and <code>ClearPageFileAtShutdown</code> (<code>MemoryCapture_PageFileUsage.csv</code>, <code>MemoryCapture_MemoryFiles.csv</code>, <code>MemoryCapture_MemoryConfig.csv</code>).</li>
+<li>If no tool is found it warns and continues with those adjacent artifacts only. Status in <code>collector_status.csv</code> is <code>Skipped</code>.</li>
+<li>Process dumps land in <code>memory\procdumps\</code> and <code>data\MemoryCapture_ProcessDumps.csv</code>.</li>
+<li>The memory image is included in <code>manifest_sha256.txt</code> but is <strong>not</strong> put in the results zip. Retrieve it separately.</li>
+<li>Use exFAT or NTFS. FAT32 cannot store a file larger than 4 GB.</li>
+<li>External tool command lines follow the vendors' documentation but have <strong>not been executed</strong> in this environment. Magnet CLI support is best-effort; the image may be written next to the tool.</li>
+</ul>
+<hr />
+<h2 id="8-browsers">8. Browsers</h2>
+<p>The <code>Browsers</code> collector (v1.4.0, extended in v1.5.0) covers, for every folder under <code>C:\Users\*</code>:</p>
+<ul>
+<li><strong>Chromium family:</strong> Chrome, Edge, Brave, Opera / Opera GX, Vivaldi — all <code>Default</code> / <code>Profile N</code> folders</li>
+<li><strong>Firefox:</strong> every profile listed in <code>profiles.ini</code></li>
+<li><strong>Internet Explorer</strong> and <strong>legacy Edge</strong> (EdgeHTML / UWP, package <code>Microsoft.MicrosoftEdge_8wekyb3d8bbwe</code>)</li>
+</ul>
+<p><strong>Privacy.</strong> Parsed CSV and JSON <strong>never</strong> contain cookie values, passwords, payment-card data or session tokens. Cookie tables are domain, name, created and expires only. Login tables are origin URL, username and created (Firefox usernames stay encrypted in <code>logins.json</code>, so only origin and created are recorded). Autofill and card tables are <strong>counts only</strong>.</p>
+<p><strong>SQLite detection order</strong> (optional, not bundled): (1) <code>sqlite3.exe</code> or <code>sqlite3</code> in <code>tools\</code> / <code>-ToolsPath</code>; (2) the <code>PSSQLite</code> module if installed; (3) <code>System.Data.SQLite.dll</code> in <code>tools\</code> or already loaded. If none are present, databases are copied to <code>browsers\raw\&lt;user&gt;\&lt;browser&gt;\&lt;profile&gt;\</code> with SHA256 for offline parsing.</p>
+<p>Locked databases (browser still running) are copied with a <code>FileShare.ReadWrite</code> fallback. Originals are never written. <code>-BrowserRawCopy</code> keeps raw copies even when parsing succeeds. <strong>Raw copies may contain secrets</strong> — treat <code>browsers\raw\</code> as sensitive evidence.</p>
+<p><strong>Internet Explorer / legacy Edge.</strong> TypedURLs and TypedURLsTime, IE version and settings, BHOs, extensions, toolbars, and the legacy Edge package plus a shallow data-folder listing <em>are</em> parsed from the registry and filesystem. Full visit history lives in the ESE file <code>WebCacheV01.dat</code>, which is <strong>raw-copied only</strong> (not parsed on the host). Copy methods: admin or SYSTEM uses <code>esentutl /y /vss</code>; otherwise a read-share copy. Sidecar <code>.jfm</code> / V01 logs and SHA256 go under <code>browsers\raw\&lt;user&gt;\IE\WebCache\</code>. If the file is locked and both copy methods fail, the lock is recorded and the file is skipped. <strong>Processes are never killed.</strong> Open the copy offline with NirSoft BrowsingHistoryView or ESEDatabaseView (<strong>not bundled</strong>). VSS / <code>esentutl /mh</code> header inspection on the copy only is best-effort and untested on a live Windows host. WebCache is always raw-copied when history is collected, because it is never parsed; <code>-BrowserRawCopy</code> still applies to Chromium and Firefox databases.</p>
+<p><strong>Output files.</strong> <code>data\Browsers_Inventory.csv</code>, <code>Browsers_Profiles.csv</code>, <code>Browsers_Extensions.csv</code>, <code>Browsers_Policies.csv</code>, <code>Browsers_Settings.csv</code>, <code>Browsers_History.csv</code>, <code>Browsers_Downloads.csv</code>, <code>Browsers_Searches.csv</code>, <code>Browsers_Cookies.csv</code>, <code>Browsers_Logins.csv</code>, <code>Browsers_TopSites.csv</code>, <code>Browsers_AutofillCounts.csv</code>, <code>Browsers_RawCopies.csv</code>, <code>Browsers_TypedURLs.csv</code>, <code>Browsers_BHOs.csv</code>, <code>Browsers_IeExtensions.csv</code>, <code>Browsers_LegacyEdge.csv</code>, <code>Browsers_WebCache.csv</code>, <code>Browsers_Status.csv</code>.</p>
+<p><strong>Heuristics (Medium unless noted).</strong> Off-store or risky-permission extensions (<code>&lt;all_urls&gt;</code>, nativeMessaging, debugger, proxy, webRequest, cookies); force-installed extensions; proxy set; executable, script or archive downloads, especially over HTTP or from a raw IP (HTTP/IP often High); paste / file-share / tunnel / Discord CDN URLs; history hosts that are bare IPs; <code>danger_type</code> not 0; unsigned or unresolved IE BHOs; IE TypedURL to a bare IP.</p>
+<pre><code class="language-powershell"># Browsers plus the rest of a full run, including logged-off users' TypedURLs and policies.
+.\Invoke-WinForensics.ps1 -Timeline -LoadUserHives
+</code></pre>
+<pre><code class="language-powershell"># History and downloads for the last 7 days only (default is 30).
+.\Invoke-WinForensics.ps1 -Modules Browsers -BrowserDays 7 -LoadUserHives
+</code></pre>
+<pre><code class="language-powershell"># Inventory, extensions, policies, settings and BHOs only — no history, cookies, logins or WebCache copy.
+.\Invoke-WinForensics.ps1 -SkipBrowserHistory
+</code></pre>
+<pre><code class="language-powershell"># Skip the Browsers collector entirely (for example during a tight RTR Stage3).
+.\Invoke-WinForensics.ps1 -Stage Stage3 -NoBrowserData
+</code></pre>
+<p>Caps: 5000 history rows per profile (500 with <code>-Quick</code>), and the <code>-BrowserDays</code> window (default 30). Chromium cookies may live under <code>Network\Cookies</code>. Some schema variants have fallback queries; very old or very new browsers can still miss columns.</p>
+<hr />
+<h2 id="9-timeline">9. Timeline</h2>
+<p><code>-Timeline</code> (and any run with <code>-Stage Stage3</code>) builds <code>timeline.csv</code> and a Timeline section in <code>report.html</code>.</p>
+<p><strong>Sources.</strong> EventLog (4624, 4625, 4688, 4720, 1102, 104, 7045, 4104), Prefetch (created/modified), RecentFiles (LNK and downloads), ScheduledTask (registered / last run), USB (first install / last arrival), Application (install dates), Users (logons / profiles), StartupFolder (file times), System (OS install, last boot, hotfixes), and <strong>Browser</strong> (visits, downloads, extension install times, IE TypedURLs).</p>
+<p><strong>Columns.</strong> Timestamp, Source, EventType, Description, Artifact.</p>
+<p>Timestamps are <strong>local host time</strong> in <code>yyyy-MM-dd HH:mm:ss</code>. Note the host time zone from <code>SystemInfo_Summary.csv</code> (<code>TimeZone</code>, <code>CollectedAtUTC</code>). The CSV is sorted newest first and is complete. The report shows the newest 5,000 rows with a <strong>source</strong> dropdown and a <strong>search</strong> box.</p>
+<pre><code class="language-powershell"># Build the merged timeline as part of a normal USB collection.
+Run-Forensics.bat -Timeline
+</code></pre>
+<p>How to use it: filter by Source, search for the indicator (user, file name, IP), and work outward from the time of the first High finding. Do not mistake the tool's own <code>powershell.exe</code> / <code>pwsh.exe</code> process, prefetch and 4104 events for attacker activity — record the time you ran the collection.</p>
+<hr />
+<h2 id="10-report-and-findings">10. Report and findings</h2>
+<p>Open <code>report.html</code> on the analysis machine.</p>
+<ol>
+<li><strong>Header.</strong> Host, user, generation time, Admin flag, PowerShell version. A red warning means the run was not elevated and results are incomplete.</li>
+<li><strong>Summary cards.</strong> One per collector: row count, status and seconds. A red left border means the collector errored.</li>
+<li><strong>Suspicious findings.</strong> High, Medium and Low counters, plus a filterable table sorted by severity.</li>
+<li><strong>Timeline</strong> (if built). Source dropdown and full-text search.</li>
+<li><strong>Browsers</strong> (if collected). Inventory, extensions, downloads, history and IE TypedURLs / BHOs (open by default), plus policies, settings, cookie and login metadata, IE extensions, legacy Edge, WebCache copy status, and browser-specific findings. A privacy note sits at the top of the section.</li>
+<li><strong>Collector details.</strong> Collapsible per collector and dataset. HTML tables cap at <strong>500 rows</strong>; the CSVs are complete.</li>
+</ol>
+<h3 id="101-severities">10.1 Severities</h3>
+<p>Severities are <strong>heuristic leads, not verdicts</strong>. Check each row against the raw dataset.</p>
+<table>
+<thead>
+<tr>
+<th>Severity</th>
+<th>Meaning</th>
+<th>Examples</th>
+<th>Analyst action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>High</strong></td>
+<td>Strong persistence or attack indicator</td>
+<td>IFEO debugger, WMI consumer, non-default Winlogon Shell or Userinit, AppInit DLLs, encoded or LOLBin autoruns, tasks or services, system process name from the wrong path, Office spawning a shell, firewall profile or Defender real-time protection off, Defender detections, event log cleared, unsigned running driver, off-store browser extension with risky permissions, executable or script downloaded over HTTP or from a raw IP</td>
+<td>Triage now; consider containment</td>
+</tr>
+<tr>
+<td><strong>Medium</strong></td>
+<td>Suspicious or weakening configuration</td>
+<td>Defender exclusions, tamper protection off, unquoted service paths, hidden third-party tasks, remote-access tools, hosts file entries, 20 or more failed logons, new accounts, suspicious 4104 script blocks, SMBv1, BitLocker off, off-store or risky-permission extensions, force-installed extensions, browser proxy set, paste / file-share / tunnel / Discord CDN URLs, IP hosts in history, <code>danger_type</code> not 0, exe/script/archive downloads over HTTPS, unsigned or unresolved IE BHOs, IE TypedURL to a bare IP</td>
+<td>Investigate in context</td>
+</tr>
+<tr>
+<td><strong>Low</strong></td>
+<td>Informational or hygiene</td>
+<td>Recent installs, non-admin shares, extra local admins, unsigned processes, missing service binaries, RDP logons, no TPM</td>
+<td>Review if related to the incident</td>
+</tr>
+</tbody>
+</table>
+<p>Expect false positives: legitimate admin tools, developer machines and sideloaded Appx.</p>
+<h3 id="102-triage-tips">10.2 Triage tips</h3>
+<ol>
+<li>Read <code>collector_status.csv</code> and <code>collection.log</code> first so you know what is missing (<code>Error</code>, <code>Skipped</code>, or "Not yet collected" in <code>summary.txt</code> during staged runs).</li>
+<li>Work High findings first, then the timeline around those timestamps, then the raw CSV for that collector.</li>
+<li>For browsers, start with <code>Browsers_Status.csv</code> and <code>Browsers_Extensions.csv</code> before wading into history.</li>
+<li>Confirm persistence findings in both the collector CSV and, if needed, a manual registry or task look-up — the tool is a triage aid, not a conviction.</li>
+</ol>
+<pre><code class="language-powershell"># Open the report (on the analysis machine).
+Start-Process .\report.html
+</code></pre>
+<pre><code class="language-powershell"># Read findings, highest severity first.
+Import-Csv .\data\SuspiciousFindings.csv | Format-Table -AutoSize
+</code></pre>
+<pre><code class="language-powershell"># Inspect one dataset, for example scheduled tasks.
+Import-Csv .\data\ScheduledTasks_Tasks.csv | Where-Object { $_.Hidden -eq 'True' } | Format-List
+</code></pre>
+<hr />
+<h2 id="11-crowdstrike-falcon-rtr">11. CrowdStrike Falcon RTR</h2>
+<p>RTR runs scripts as <strong>SYSTEM</strong>, non-interactively, with <strong>Windows PowerShell 5.1</strong>, and enforces per-command timeouts. WinForensics has an RTR mode for this. <strong>None of the following has been tested in a Falcon tenant.</strong> Confirm timeouts, <code>get</code> size limits and your role permissions in your console before an incident.</p>
+<p>RTR mode is on with <code>-RTR</code>, and also automatically when the process is <code>S-1-5-18</code> (SYSTEM) and <code>[Environment]::UserInteractive</code> is false. Pass <code>-RTR</code> explicitly anyway. Differences from USB mode are in the table in <a href="#4-running-modes">section 4</a>.</p>
+<p><code>runscript</code> and <code>put</code> are listed among the RTR <em>Admin</em> commands in CrowdStrike's PSFalcon documentation; check what your Falcon role allows.</p>
+<h3 id="111-build-and-upload-once">11.1 Build and upload (once)</h3>
+<pre><code class="language-powershell"># On an analysis machine, from the WinForensics folder. Writes rtr\Invoke-WinForensics-RTR.ps1
+# (all modules inlined, UTF-8 BOM, parse-checked). Rebuild and re-upload whenever modules change.
+powershell -ExecutionPolicy Bypass -File .\build\Build-RTRScript.ps1
+</code></pre>
+<p>In the Falcon console: <em>Host setup and management → Response scripts and files</em> → <strong>Custom scripts</strong> → Create. Name it <code>WinForensics</code>, shell type PowerShell, and paste or upload <code>rtr\Invoke-WinForensics-RTR.ps1</code>.</p>
+<p>Optional Put files: <code>winpmem_mini_x64_rc2.exe</code> (https://github.com/Velocidex/WinPmem/releases) and <code>sqlite3.exe</code> (https://www.sqlite.org/download.html).</p>
+<p>Everything after <code>-CommandLine=</code> is passed to the script's parameters. Keep <code>-Timeout</code> a little below the API or console wait (for example 540–550 s versus 600 s) so you still get the output. The official command wait range is 1–600 s (CrowdStrike PSFalcon docs).</p>
+<h3 id="112-staged-collection-recommended">11.2 Staged collection (recommended)</h3>
+<pre><code># Volatile data. Auto-creates C:\Windows\Temp\WinForensics\&lt;HOST&gt;_&lt;ts&gt;\.
+runscript -CloudFile=&quot;WinForensics&quot; -CommandLine=&quot;-Stage Stage1&quot; -Timeout=540
+</code></pre>
+<pre><code># Persistence. Stage2 reuses the newest case folder from the last 12 hours; -Resume makes that explicit.
+runscript -CloudFile=&quot;WinForensics&quot; -CommandLine=&quot;-Stage Stage2 -LoadUserHives&quot; -Timeout=540
+</code></pre>
+<pre><code># Logs, browsers and timeline. If this times out, see the resume examples below.
+runscript -CloudFile=&quot;WinForensics&quot; -CommandLine=&quot;-Stage Stage3 -LoadUserHives&quot; -Timeout=540
+</code></pre>
+<pre><code># Optional: put sqlite3.exe into the tools folder before Stage3 so history can be parsed on-host.
+mkdir C:\Windows\Temp\WinForensics
+mkdir C:\Windows\Temp\WinForensics\tools
+cd C:\Windows\Temp\WinForensics\tools
+put sqlite3.exe
+</code></pre>
+<pre><code># Retrieve the results zip (does not contain memory\). Then verify hashes and clean up (section 11.6).
+get &quot;C:\Windows\Temp\WinForensics\&lt;HOST&gt;_&lt;ts&gt;.zip&quot;
+</code></pre>
+<p>The report, timeline, manifest and zip are rebuilt from <strong>all</strong> completed stages after each run, so the <strong>last</strong> zip holds everything collected so far.</p>
+<h3 id="113-resume-after-a-timeout">11.3 Resume after a timeout</h3>
+<pre><code># Re-run the same stage; collectors that already have state\&lt;Module&gt;.xml are skipped.
+runscript -CloudFile=&quot;WinForensics&quot; -CommandLine=&quot;-Stage Stage3 -Resume -LoadUserHives&quot; -Timeout=540
+</code></pre>
+<pre><code># Retry or run only Browsers (also use this to retry a collector that ended in Error).
+runscript -CloudFile=&quot;WinForensics&quot; -CommandLine=&quot;-Resume -Modules Browsers&quot; -Timeout=540
+</code></pre>
+<pre><code># EventLogs only, if that collector is the slow part.
+runscript -CloudFile=&quot;WinForensics&quot; -CommandLine=&quot;-Resume -Modules EventLogs&quot; -Timeout=540
+</code></pre>
+<pre><code># Faster Stage3: no hashing, 1 day of events, 500 browser history rows per profile.
+runscript -CloudFile=&quot;WinForensics&quot; -CommandLine=&quot;-Stage Stage3 -Quick -LoadUserHives&quot; -Timeout=540
+</code></pre>
+<pre><code># Poll the case from a live-response prompt.
+cat &quot;C:\Windows\Temp\WinForensics\&lt;HOST&gt;_&lt;ts&gt;\status.txt&quot;
+cat &quot;C:\Windows\Temp\WinForensics\&lt;HOST&gt;_&lt;ts&gt;\summary.txt&quot;
+cat &quot;C:\Windows\Temp\WinForensics\&lt;HOST&gt;_&lt;ts&gt;\collection.log&quot;
+</code></pre>
+<h3 id="114-detached-mode-unverified">11.4 Detached mode (unverified)</h3>
+<p>Use this when a full run will not fit in the timeout. <code>-Detach</code> copies the script to <code>C:\Windows\Temp\WinForensics\WinForensics-RTR-run.ps1</code> and starts a hidden child <code>powershell.exe</code>. <strong>Unverified:</strong> whether every sensor version lets the child keep running after <code>runscript</code> returns. If <code>status.txt</code> stays <code>RUNNING</code> and <code>collection.log</code> stops growing, switch to the staged method.</p>
+<pre><code>runscript -CloudFile=&quot;WinForensics&quot; -CommandLine=&quot;-Detach -Timeline -LoadUserHives&quot; -Timeout=60
+</code></pre>
+<pre><code>cat &quot;C:\Windows\Temp\WinForensics\&lt;HOST&gt;_&lt;ts&gt;\status.txt&quot;
+# Values: QUEUED / RUNNING ... / DONE &lt;time&gt; zip=&lt;path&gt;
+cat &quot;C:\Windows\Temp\WinForensics\&lt;HOST&gt;_&lt;ts&gt;\summary.txt&quot;
+get &quot;C:\Windows\Temp\WinForensics\&lt;HOST&gt;_&lt;ts&gt;.zip&quot;
+</code></pre>
+<h3 id="115-memory-over-rtr">11.5 Memory over RTR</h3>
+<pre><code>mkdir C:\Windows\Temp\WinForensics
+mkdir C:\Windows\Temp\WinForensics\tools
+cd C:\Windows\Temp\WinForensics\tools
+put winpmem_mini_x64_rc2.exe
+</code></pre>
+<pre><code># Detach so the dump is not killed by the script timeout. Poll status.txt until DONE.
+runscript -CloudFile=&quot;WinForensics&quot; -CommandLine=&quot;-Stage Memory -Detach&quot; -Timeout=60
+cat &quot;C:\Windows\Temp\WinForensics\&lt;HOST&gt;_&lt;ts&gt;\status.txt&quot;
+</code></pre>
+<pre><code># Without -Detach, only if RAM is small enough to dump and hash within the timeout.
+runscript -CloudFile=&quot;WinForensics&quot; -CommandLine=&quot;-Stage Memory&quot; -Timeout=600
+</code></pre>
+<pre><code># The image is not in the zip. Retrieve it separately.
+get &quot;C:\Windows\Temp\WinForensics\&lt;HOST&gt;_&lt;ts&gt;\memory\&lt;HOST&gt;_mem.raw&quot;
+</code></pre>
+<p>The RTR <code>get</code> size limit is <strong>reported</strong> (by third-party sources, including CrowdStrike staff on r/crowdstrike in 2021 and the UAC project's RTR guide) as <strong>4 GB</strong>. It has <strong>not been verified</strong> against CrowdStrike's own documentation (that requires a login). Most Windows 11 machines have more than 4 GB of RAM, so plan another transfer route (a network share or evidence store, or splitting the file). The summary warns when the image is larger than about 4 GB. Falcon's built-in <code>memdump</code> / <code>xmemdump</code> commands are another option. <code>get</code> files are delivered as a password-protected 7z (password <code>infected</code>) per the PSFalcon docs.</p>
+<h3 id="116-cleanup">11.6 Cleanup</h3>
+<p>Do this only after <code>get</code> has completed and the hashes are verified.</p>
+<pre><code>runscript -CloudFile=&quot;WinForensics&quot; -CommandLine=&quot;-Cleanup&quot; -Timeout=120
+</code></pre>
+<p>This unloads leftover <code>HKU\WF_*</code> hives and deletes <code>C:\Windows\Temp\WF_hivework</code> and the output root, <strong>but only if its path ends in <code>\WinForensics</code></strong>. That covers case folders, zips, the tools folder and the detached script copy. Any other path is refused. Single files can also be removed with RTR <code>rm "&lt;path&gt;"</code>.</p>
+<p>Logged-off user hives (<code>-LoadUserHives</code>): each <code>NTUSER.DAT</code> (plus <code>.LOG1</code> / <code>.LOG2</code>) is <strong>copied</strong> to <code>C:\Windows\Temp\WF_hivework</code>, the <strong>copy</strong> is loaded with <code>reg load HKU\WF_&lt;sid&gt;</code>, and it is unloaded and deleted at the end of the run (in a <code>finally</code> block). The original hive is only read. This briefly adds a key under HKU and runs <code>reg.exe</code> (visible in process telemetry).</p>
+<p><strong>What is and is not verified.</strong> Command wait timeout 1–600 s: verified in CrowdStrike PSFalcon docs. Session idle timeout of about 10 minutes, and the 4 GB <code>get</code> limit: third-party only. Stdout size limit for <code>runscript</code>: unknown; WinForensics keeps stdout to about 10 short lines and writes the full summary to <code>summary.txt</code>.</p>
+<hr />
+<h2 id="12-output-structure-and-evidence-handling">12. Output structure and evidence handling</h2>
+<pre><code>&lt;HOST&gt;_&lt;yyyyMMdd_HHmmss&gt;\
+  report.html              self-contained HTML report (open on the analysis machine)
+  data\&lt;Module&gt;_&lt;Dataset&gt;.csv / .json
+  data\SuspiciousFindings.csv
+  collector_status.csv     Module, Status (OK / Error / Skipped), Seconds, Error, CollectedAt
+  timeline.csv             only with -Timeline or Stage3 (plus timeline.json)
+  collection.log           timestamped run log (start parameters, per-collector timing, errors)
+  summary.txt              compact summary (same as RTR stdout)
+  status.txt               QUEUED / RUNNING / DONE marker (not in the manifest or the zip)
+  manifest_sha256.txt      &quot;&lt;SHA256&gt;  &lt;relative path&gt;&quot; for every file except state\ and status.txt
+  memory\                  RAM image, tool_*.txt, procdumps\  (only with memory capture; not zipped)
+  state\*.xml              per-collector state for -Stage / -Resume (not zipped)
+  browsers\raw\            raw browser SQLite / logins.json / WebCache (no parser, or -BrowserRawCopy); sensitive
+&lt;HOST&gt;_&lt;yyyyMMdd_HHmmss&gt;.zip   (RTR, or -Zip)
+</code></pre>
+<h3 id="121-extract-the-zip-open-the-report-read-csvs">12.1 Extract the zip, open the report, read CSVs</h3>
+<pre><code class="language-powershell"># Extract a results zip on the analysis machine.
+Expand-Archive -Path .\HOST01_20261201_140000.zip -DestinationPath .\HOST01_20261201_140000
+cd .\HOST01_20261201_140000
+Start-Process .\report.html
+</code></pre>
+<pre><code class="language-powershell"># RTR get delivers a password-protected 7z (password infected, per PSFalcon docs). Extract, then the zip inside.
+# 7z x HOST01_20261201_140000.zip.7z -pinfected
+</code></pre>
+<h3 id="122-verify-hashes">12.2 Verify hashes</h3>
+<pre><code class="language-powershell"># After every transfer, check the case folder against its manifest. No output from the last line means all files match.
+$case = 'E:\Cases\IR-2026-042\HOST01_20261201_140000'
+Get-Content &quot;$case\manifest_sha256.txt&quot; | ForEach-Object {
+    $hash, $rel = $_ -split '  ', 2
+    $now = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $case $rel)).Hash
+    [pscustomobject]@{ File = $rel; OK = ($now -eq $hash) }
+} | Where-Object { -not $_.OK }
+</code></pre>
+<pre><code class="language-powershell"># Compare the zip hash with the SHA256 printed in summary.txt / RTR stdout.
+Get-FileHash -Algorithm SHA256 .\HOST01_20261201_140000.zip
+</code></pre>
+<p>Notes:</p>
+<ul>
+<li><code>report.html</code>, <code>timeline.csv</code> and the manifest are rebuilt on every staged or resume run, so check against the <strong>latest</strong> manifest.</li>
+<li>Files in <code>memory\</code> are in the manifest, but they are not in the zip — hash the image file itself.</li>
+<li><code>browsers\raw\</code> can contain cookie values and encrypted password blobs. Restrict access, store it with the case, and do not attach it to tickets or chat.</li>
+</ul>
+<h3 id="123-chain-of-custody">12.3 Chain of custody</h3>
+<p><strong>Record for every collection:</strong> case ID, host, analyst; UTC start and end time (<code>collection.log</code> and <code>CollectedAtUTC</code> in <code>SystemInfo_Summary.csv</code>); collection method (USB / RTR) and stick ID; SHA256 of the zip, the memory image, and any third-party tools used; where the evidence is stored.</p>
+<p>Hash on the host side (<code>summary.txt</code>) and <strong>verify after every transfer</strong>.</p>
+<p><strong>What the tool does not change.</strong> It only reads registry, WMI/CIM, files and event logs, and it writes only into its output folder.</p>
+<p><strong>What it does leave behind</strong> (normal for live response; document it):</p>
+<ul>
+<li><code>powershell.exe</code> / <code>pwsh.exe</code> process creation (4688, EDR telemetry), PowerShell 4104 script-block events, and a prefetch entry for PowerShell.</li>
+<li>A USB device entry (USBSTOR, MountedDevices) for the collection stick.</li>
+<li><code>-LoadUserHives</code>: briefly loads a copy of <code>NTUSER.DAT</code> under <code>HKU\WF_&lt;sid&gt;</code> with <code>reg.exe</code>, using <code>C:\Windows\Temp\WF_hivework</code>.</li>
+<li>RTR mode: files under <code>C:\Windows\Temp\WinForensics</code> until <code>-Cleanup</code>.</li>
+<li>Memory capture: the acquisition driver is loaded by WinPmem or DumpIt. <code>-ProcessDumps lsass</code> will very likely set off EDR alerts.</li>
+<li>Hashing touches every running binary, which can change last-access times where they are enabled.</li>
+</ul>
+<h3 id="124-recommended-workflow">12.4 Recommended workflow</h3>
+<ol>
+<li>Open a case; get approval for live response and (if needed) memory capture.</li>
+<li>Pick the method: USB (<code>Run-Forensics.bat</code>) or RTR (staged, or detached if you accept the unverified behaviour).</li>
+<li>Collect volatile data first: memory (optional), then the default order.</li>
+<li>Record the hashes from <code>summary.txt</code>; transfer; <strong>verify the manifest</strong>.</li>
+<li>Triage <code>report.html</code>: High findings first, then the timeline around them, then the raw CSVs.</li>
+<li>Note the tool's own footprint in the case notes; run <code>-Cleanup</code> (RTR) after verification.</li>
+<li>Escalate to disk imaging or containment as needed.</li>
+</ol>
+<hr />
+<h2 id="13-troubleshooting">13. Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>"running scripts is disabled on this system"</td>
+<td>Execution policy</td>
+<td>Use <code>Run-Forensics.bat</code>, or <code>powershell -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinForensics.ps1</code>. Bypass applies to that process only. If Group Policy enforces AllSigned, involve the endpoint team.</td>
+</tr>
+<tr>
+<td>"file is blocked" / script will not run after a download</td>
+<td>Zone.Identifier alternate stream</td>
+<td>On the analysis machine, inside the toolkit folder: <code>Get-ChildItem -Recurse</code> then pipe to <code>Unblock-File</code>. Copy to USB afterwards.</td>
+</tr>
+<tr>
+<td>Warning "Not running as Administrator"; red banner on the report</td>
+<td>The process is not elevated</td>
+<td>Re-run via <code>Run-Forensics.bat</code> or an elevated prompt. Security log, BitLocker, Secure Boot, memory capture and <code>-LoadUserHives</code> need admin.</td>
+</tr>
+<tr>
+<td>RTR command timed out or produced no output</td>
+<td>Script exceeded <code>-Timeout</code>, or stdout was dropped</td>
+<td>Use stages with <code>-Timeout=540</code>. Re-run with <code>-Resume</code>, or split with <code>-Modules</code>. Add <code>-Quick</code>, or try <code>-Detach</code> (unverified). Read <code>status.txt</code> and <code>collection.log</code> with <code>cat</code>.</td>
+</tr>
+<tr>
+<td>4688 or 4104 CSVs are empty</td>
+<td>Audit policy is off</td>
+<td><em>Audit Process Creation</em> (and "Include command line in process creation events") and <em>PowerShell Script Block Logging</em> must be enabled. Empty means "not logged", not "nothing happened".</td>
+</tr>
+<tr>
+<td>Memory capture <code>Status</code> is <code>Skipped</code></td>
+<td>No tool in <code>tools\</code> / <code>-ToolsPath</code>; free space below 1.1 × RAM; not admin; or FAT32 stick</td>
+<td>Put WinPmem in <code>tools\</code>, use exFAT or NTFS, run elevated, check <code>MemoryCapture_Acquisition.csv</code>.</td>
+</tr>
+<tr>
+<td>Cannot <code>get</code> the memory image</td>
+<td>Likely over the unverified 4 GB <code>get</code> limit</td>
+<td>Copy to a share or evidence store, or split the file. Falcon <code>memdump</code> / <code>xmemdump</code> is an alternative.</td>
+</tr>
+<tr>
+<td><code>-Modules</code> seemed to ignore <code>-Stage</code></td>
+<td>Expected: <code>-Modules</code> overrides the stage list</td>
+<td>Omit <code>-Modules</code>, or list every collector you want.</td>
+</tr>
+<tr>
+<td>Arguments with spaces looked wrong after UAC</td>
+<td>Elevation dropped them (older launchers)</td>
+<td>Current <code>Run-Forensics.bat</code> preserves quoted values. If elevation is blocked, call the <code>.ps1</code> from an elevated prompt.</td>
+</tr>
+<tr>
+<td>Stage2 or Stage3 created a new folder</td>
+<td>No matching case from the last 12 hours, or different host name</td>
+<td>Pass <code>-Resume</code> or <code>-ResumeFolder &lt;path&gt;</code>. The folder must contain <code>state\</code>.</td>
+</tr>
+<tr>
+<td><code>-Cleanup</code> says "refused"</td>
+<td>The output root does not end in <code>\WinForensics</code></td>
+<td>This guard is on purpose. The RTR default is accepted. USB <code>...\WinForensics\Output</code> is refused — copy and delete evidence by hand.</td>
+</tr>
+<tr>
+<td>Browser history is empty; Status says no SQLite engine</td>
+<td>No <code>sqlite3.exe</code> / PSSQLite / System.Data.SQLite</td>
+<td>Place <code>sqlite3.exe</code> in <code>tools\</code> (RTR: <code>put</code> under <code>C:\Windows\Temp\WinForensics\tools</code>) and re-run, or parse <code>browsers\raw\</code> offline.</td>
+</tr>
+<tr>
+<td>One profile's history is missing</td>
+<td>The database was locked and the read-share copy failed</td>
+<td>Record the gap from <code>Browsers_Status.csv</code>. The collector never kills browser processes.</td>
+</tr>
+<tr>
+<td>Stage3 timed out after Browsers was added</td>
+<td>History parsing is slow on busy profiles</td>
+<td><code>runscript ... -CommandLine="-Resume -Modules Browsers"</code>, or <code>-Quick</code> / <code>-SkipBrowserHistory</code> / <code>-NoBrowserData</code>.</td>
+</tr>
+<tr>
+<td>A failed collector was not retried on <code>-Resume</code></td>
+<td>Resume skips any collector that already has <code>state\&lt;Module&gt;.xml</code>, including <code>Error</code></td>
+<td>Retry it explicitly: <code>-Resume -Modules EventLogs</code>.</td>
+</tr>
+<tr>
+<td>IE / legacy Edge visit history is not in <code>Browsers_History.csv</code></td>
+<td>Expected: <code>WebCacheV01.dat</code> is not parsed on-host</td>
+<td>Use <code>Browsers_TypedURLs.csv</code> for typed URLs, and open the hashed copy under <code>browsers\raw\&lt;user&gt;\IE\WebCache\</code> with BrowsingHistoryView or ESEDatabaseView (not bundled).</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="14-faq">14. FAQ</h2>
+<p><strong>Does WinForensics collect passwords or cookie values?</strong>
+No, not in parsed CSV or JSON. Cookie tables are domain, name, created and expires only. Login tables are origin URL, username and created. Autofill and card tables are counts only. <strong>Raw database copies</strong> (<code>-BrowserRawCopy</code>, or the no-parser fallback, plus IE WebCache) <em>can</em> contain those secrets. Treat <code>browsers\raw\</code> as sensitive. Use <code>-SkipBrowserHistory</code> if you do not want history or login metadata, or <code>-NoBrowserData</code> to skip the collector.</p>
+<p><strong>Where is Internet Explorer or legacy Edge history?</strong>
+Typed URLs are parsed from each loaded user hive (<code>TypedURLs</code> / <code>TypedURLsTime</code>, FILETIME converted from UTC and shown in local time, filtered by <code>-BrowserDays</code>). Full visit history is in <code>WebCacheV01.dat</code>, which is raw-copied only. See <a href="#8-browsers">section 8</a>.</p>
+<p><strong>Can I run a subset of collectors?</strong>
+Yes: <code>-Modules SystemInfo,Processes,Network</code>. That overrides <code>-Stage</code>. Memory still needs <code>-CaptureMemory</code> or <code>-Stage Memory</code>.</p>
+<p><strong>Should I look back 30 days for browsers?</strong>
+Yes, 30 is the default. Override with <code>-BrowserDays 7</code> (or another positive integer) when you need a tighter window.</p>
+<p><strong>Is there a password-protected output zip?</strong>
+Not built in. RTR <code>get</code> wraps files in a 7z with password <code>infected</code> (PSFalcon docs). For USB collections, apply your evidence-store encryption after you verify the manifest.</p>
+<p><strong>Does this replace disk imaging?</strong>
+No. It is live triage. If the case may go to legal or HR, follow your organization's evidence-handling procedure first.</p>
+<hr />
+<h2 id="appendix-a-known-limitations">Appendix A: Known limitations</h2>
+<ul>
+<li><strong>Not tested on real Windows 11 or in CrowdStrike Falcon RTR.</strong> It has passed syntax (parser) checks under PowerShell 7.4 and small offline tests only. Run a pilot on a lab host before using it in a live incident.</li>
+<li><strong>External tool command lines</strong> (WinPmem mini / go-winpmem, DumpIt) follow their documented usage but have not been run. Magnet RAM Capture support is best-effort.</li>
+<li><strong><code>-Detach</code> after <code>runscript</code> returns</strong> is unverified on real sensors.</li>
+<li><strong>The 4 GB RTR <code>get</code> limit</strong> is from third-party sources only, not checked against official CrowdStrike documentation.</li>
+<li><strong>Event coverage depends on audit policy</strong> (4688, 4104). Collection is capped at 7 days / 2000 events per ID (Quick: 1 day / 200).</li>
+<li><strong>Prefetch</strong> files are listed only (file times), not parsed (no run count or loaded files).</li>
+<li><strong>Reporting caps.</strong> HTML tables cap at 500 rows and the timeline at 5,000; the CSVs are complete. Browser history is capped at 5000 rows per profile (500 with <code>-Quick</code>) and by <code>-BrowserDays</code> (default 30).</li>
+<li><strong>Browser parsing</strong> needs <code>sqlite3.exe</code>, PSSQLite or System.Data.SQLite; otherwise only raw database copies are stored. Chromium cookies may live under <code>Network\Cookies</code>. Some schema variants are handled with fallback queries, but very old or very new browser versions can still miss columns. Firefox logins are metadata only (no decrypted username).</li>
+<li><strong>IE / legacy Edge history in <code>WebCacheV01.dat</code> is not parsed on-host</strong> (ESE). See <a href="#8-browsers">section 8</a>.</li>
+<li><strong>Raw browser database copies contain secrets</strong> and must be handled as sensitive evidence; this is called out in <code>report.html</code>, <code>Browsers_Status.csv</code> and the README.</li>
+<li><strong>Not included:</strong> full disk imaging, MFT/USN journal, SRUM, Amcache/Shimcache parsing.</li>
+<li><strong>Speed:</strong> a full run (hash and signature for every binary) can take several minutes; use <code>-Quick</code> or stages under time pressure.</li>
+<li><strong>Arguments with spaces</strong> are preserved across the <code>.bat</code> elevation step (quoted values included).</li>
+<li><strong>Resume does not retry <code>Error</code> collectors</strong> unless you name them with <code>-Modules</code>.</li>
+</ul>
+<hr />
+<h2 id="appendix-b-changelog">Appendix B: Changelog</h2>
+<h3 id="documentation-2026-12-01">Documentation (2026-12-01)</h3>
+<ul>
+<li>Reorganised this KB into numbered sections with a table of contents, a parameter table with examples, one subsection per collector, and more copy-paste command examples. README and <code>docs/RTR.md</code> were aligned with the same structure and with the v1.5.0 script.</li>
+</ul>
+<h3 id="150-2026-11-12">1.5.0 (2026-11-12)</h3>
+<ul>
+<li>Internet Explorer and legacy Edge (EdgeHTML/UWP): TypedURLs/TypedURLsTime, IE version and settings, BHOs/extensions/toolbars, legacy Edge package and data-folder listing, and raw-copy of <code>WebCacheV01.dat</code> (plus logs, SHA256) via VSS / <code>esentutl</code> or a read-share copy. History inside the ESE database is not parsed on-host (use NirSoft BrowsingHistoryView or ESEDatabaseView offline; not bundled). Unsigned or unknown BHOs and typed URLs to a bare IP are flagged Medium.</li>
+</ul>
+<h3 id="140-2026-11-12">1.4.0 (2026-11-12)</h3>
+<ul>
+<li>Added the <code>Browsers</code> collector (Chromium family, Firefox, Internet Explorer and legacy Edge): inventory, extensions, policies, settings, history/downloads/cookies/logins metadata. New parameters: <code>-BrowserDays</code>, <code>-SkipBrowserHistory</code>, <code>-NoBrowserData</code>, <code>-BrowserRawCopy</code>. Timeline source <code>Browser</code>. Privacy: no cookie values, passwords, payment cards or session tokens in parsed output. Optional <code>sqlite3.exe</code> in <code>tools\</code> (not bundled; official build from sqlite.org).</li>
+</ul>
+<h3 id="130">1.3.0</h3>
+<ul>
+<li>RTR mode, staged collection, <code>-LoadUserHives</code>, <code>-Detach</code>, <code>-Cleanup</code>, <code>-Zip</code> / <code>-NoZip</code>, resume.</li>
+</ul>
+<hr />
+<h2 id="appendix-c-macos-scheduled-task-helper">Appendix C: macOS scheduled-task helper</h2>
+<p><code>macOS/list-scheduled-tasks.sh</code> is a separate, read-only Bash script for macOS hosts. It is <strong>not</strong> part of the Windows collectors and is <strong>not</strong> a substitute for MacForensics (the macOS counterpart of this toolkit).</p>
+<pre><code class="language-bash"># On a Mac, from the macOS folder. Writes scheduled_tasks_&lt;host&gt;_&lt;timestamp&gt;.txt in the current directory.
+sudo bash list-scheduled-tasks.sh
+</code></pre>
+<p>It covers system info (<code>sw_vers</code>, <code>uname</code>, current user); launchd plists in user and system LaunchAgents and LaunchDaemons (including <code>/System/Library</code>): Label, Program, ProgramArguments and schedule keys; <code>launchctl list</code> for the user and system domains; user and root crontabs, <code>/usr/lib/cron/tabs</code>, <code>/etc/crontab</code>; periodic daily/weekly/monthly scripts and <code>at</code> jobs; login/background items (<code>sfltool dumpbtm</code>, root only on macOS 13+); System Events login items; installed Shortcuts; and Automator Folder Actions folders.</p>
+<p>Without sudo, the sections that need root say so. Personal Shortcuts automations and Calendar alarms cannot be read from the CLI; check them by hand.</p>
+<hr />
+<h2 id="appendix-d-files-in-the-toolkit">Appendix D: Files in the toolkit</h2>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Invoke-WinForensics.ps1</code></td>
+<td>Main script (all parameters in <a href="#5-parameter-reference">section 5</a>)</td>
+</tr>
+<tr>
+<td><code>Run-Forensics.bat</code></td>
+<td>Launcher that asks for elevation, forwards arguments, prefers <code>pwsh</code></td>
+</tr>
+<tr>
+<td><code>modules\*.ps1</code></td>
+<td>22 collectors including <code>Browsers</code> and <code>MemoryCapture</code>, plus <code>_Common</code>, <code>_Report</code>, <code>_Timeline</code></td>
+</tr>
+<tr>
+<td><code>build\Build-RTRScript.ps1</code></td>
+<td>Builds the single-file RTR script (<code>-OutFile</code> optional)</td>
+</tr>
+<tr>
+<td><code>rtr\Invoke-WinForensics-RTR.ps1</code></td>
+<td>Generated single-file script for Falcon upload</td>
+</tr>
+<tr>
+<td><code>tools\README.txt</code></td>
+<td>Where to put WinPmem, DumpIt, Magnet, procdump and sqlite3 (not bundled)</td>
+</tr>
+<tr>
+<td><code>docs\RTR.md</code></td>
+<td>Falcon RTR guide</td>
+</tr>
+<tr>
+<td><code>docs\KB-WinForensics.md</code> / <code>.html</code> / <code>.pdf</code></td>
+<td>This knowledge base</td>
+</tr>
+<tr>
+<td><code>macOS\list-scheduled-tasks.sh</code></td>
+<td>Optional macOS scheduled-task inventory (see Appendix C)</td>
+</tr>
+<tr>
+<td><code>README.md</code></td>
+<td>Short usage reference</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<p><em>WinForensics KB · v1.5.0 · Dec 1, 2026 · SOC/IR</em></p>
+<div class="footer">WinForensics KB · v1.5.0 · Dec 1, 2026 · SOC/IR</div></body></html>

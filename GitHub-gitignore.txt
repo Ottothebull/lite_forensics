@@ -1,0 +1,52 @@
+# WinForensics / MacForensics — suggested repository .gitignore
+# Rename to .gitignore at the repo root.
+
+# --- Case output ----------------------------------------------------------
+# Default output folder next to each script (USB / interactive runs).
+Output/
+**/Output/
+
+# Timestamped case folders: <HOST>_YYYYMMDD_HHMMSS
+# The pattern *_20*/ is broad on purpose (covers those folders even at the
+# repo root). Avoid naming other directories like notes_20_draft/.
+*_20*/
+
+# Results archives produced by a run (and Mac sidecar hashes).
+*_20*.zip
+*_20*.tar.gz
+*_20*.zip.sha256
+*_20*.tar.gz.sha256
+
+# --- Sensitive / bulky run artifacts (if a case folder is not ignored) ----
+memory/
+**/memory/
+state/
+**/state/
+browsers/raw/
+**/browsers/raw/
+*.raw
+*.dmp
+*.aff4
+
+# --- Optional tool binaries (never commit these; keep the README) ---------
+# WinPmem, DumpIt, Magnet RAM Capture, procdump, sqlite3.exe, osxpmem, etc.
+WinForensics/tools/*
+!WinForensics/tools/README.txt
+MacForensics/tools/*
+!MacForensics/tools/README.txt
+
+# --- MacForensics Linux smoke-test leftovers ------------------------------
+MacForensics/tests/Users/
+MacForensics/tests/Output/
+
+# --- OS and editor noise --------------------------------------------------
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+*~
+*.swp
+.vscode/
+.idea/
+__pycache__/
+*.pyc
