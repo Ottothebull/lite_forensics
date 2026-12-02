@@ -5,7 +5,7 @@
 [![Bash](https://img.shields.io/badge/Bash-3.2-4EAA25)](#requirements)
 [![Windows 11](https://img.shields.io/badge/Windows-11-0078D6)](#requirements)
 [![macOS](https://img.shields.io/badge/macOS-13%20%7C%2014%20%7C%2015-000000)](#requirements)
-[![License](https://img.shields.io/badge/license-TODO-lightgrey)](#license)
+[![License](https://img.shields.io/badge/license-MIT-blue)](#license)
 
 **WinForensics** (1.5.0) and **MacForensics** (1.0.0) are a pair of **read-only live triage** collectors for a single endpoint. They gather volatile state, persistence, logs, browser metadata and an optional timeline, then write a self-contained HTML report with heuristic findings, CSV/JSON datasets and a SHA256 manifest. The Windows collector targets **Windows 11** (Windows PowerShell 5.1 and PowerShell 7+) and the macOS collector targets **macOS 13 Ventura, 14 Sonoma and 15 Sequoia** on Apple Silicon and Intel (stock `/bin/bash` 3.2). Both are designed to run from a USB stick or through **CrowdStrike Falcon Real Time Response (RTR)**.
 
